@@ -41,7 +41,7 @@ function setup(): Setup {
   return { dir, dbFile, callLog };
 }
 
-function runScheduledBuy(s: Setup, mode: "bad-log" | "rpc-error", route: string, args: string[] = []) {
+function runScheduledBuy(s: Setup, mode: "bad-log" | "rpc-error", route: string, args: string[] = [], extraEnv: Record<string, string> = {}) {
   return spawnSync(process.execPath, ["--import", "tsx", "--import", preload, script, ...args], {
     cwd: process.cwd(),
     encoding: "utf8",
@@ -62,6 +62,7 @@ function runScheduledBuy(s: Setup, mode: "bad-log" | "rpc-error", route: string,
       FAKE_MODE: mode,
       FAKE_ROUTE: route,
       FAKE_CALL_LOG: s.callLog,
+      ...extraEnv,
     },
   });
 }
@@ -98,7 +99,9 @@ test("a refused simulation stores its refusal, the route and the Transfers, and 
     assert.equal(runs[0]!.status, "FAILED");
     const error = runs[0]!.error!;
     assert.match(error, /^pre-broadcast simulation failed: [\s\S]*no Transfer of 0x1BFD67037B42Cf73acF2047067bd4F2C47D9BfD6/);
-    assert.match(error, /; route: USDT0 -- V4 -- WBTC; transfers: 0x1234 0x[0-9a-fA-F]{40} -> 0x[0-9a-fA-F]{40} 200000$/);
+    assert.ok(error.length <= STORED_ERROR_MAX_LENGTH, `runs.error is ${error.length} characters`);
+    // The quote's only V4 pool is hookless: the null address is listed, and the route comes before the Transfers.
+    assert.match(error, /; hooks: 0x0{40}; route: USDT0 -- V4 -- WBTC; transfers: 0x1234 0x[0-9a-fA-F]{40} -> 0x[0-9a-fA-F]{40} 200000$/);
     // Nothing recorded from a signature: BROADCAST (with nonce and hash) is written only after signing.
     assert.equal(runs[0]!.nonce, null);
     assert.equal(runs[0]!.tx_hash, null);
@@ -123,11 +126,32 @@ test("a failed node call stores no RPC URL, no key and no unbounded text, and si
     assert.ok(!/https?:\/\//.test(error), "a URL reached runs.error");
     assert.match(error, /<redacted>|<url>/);
     assert.ok(error.length <= STORED_ERROR_MAX_LENGTH, `runs.error is ${error.length} characters`);
-    assert.match(error, /; route: USDT0 -- V3 -- WBTC via <redacted>; transfers: not simulated$/);
+    assert.match(error, /; hooks: 0x0{40}; route: USDT0 -- V3 -- WBTC via <redacted>; transfers: not simulated$/);
 
     // The logs are redacted by the same registration; the secret must not show there either.
     assert.ok(!result.stdout.includes("rpc-path-secret-7731") && !result.stderr.includes("rpc-path-secret-7731"));
     assertNothingSignedOrSent(s);
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test("a quote whose V4 pool has hooks is refused before the simulation, names the hook, and signs nothing", () => {
+  const s = setup();
+  const hook = `0x${"ab".repeat(20)}`;
+  try {
+    const result = runScheduledBuy(s, "bad-log", "USDT0 -- V4 -- WBTC", [], { FAKE_HOOK: hook });
+    assert.equal(result.status, 1, result.stderr);
+    const runs = storedRuns(s.dbFile);
+    assert.equal(runs[0]!.status, "FAILED");
+    const error = runs[0]!.error!;
+    assert.match(error, /route: V4 pool with hooks, not allowed/);
+    assert.ok(error.includes(hook), error);
+    assert.ok(error.length <= STORED_ERROR_MAX_LENGTH, `runs.error is ${error.length} characters`);
+    const calls = rpcCalls(s);
+    assert.ok(!calls.includes("eth_simulateV1"), "the simulation ran on a quote with a hooked pool");
+    assert.ok(!calls.includes("eth_sendRawTransaction"), "a transaction was broadcast");
+    assert.ok(!calls.includes("eth_getTransactionCount"), "a nonce was read: the swap was signed");
   } finally {
     rmSync(s.dir, { recursive: true, force: true });
   }

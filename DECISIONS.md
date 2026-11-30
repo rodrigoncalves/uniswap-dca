@@ -669,3 +669,16 @@ General lesson: a security-policy value that's "reasonable in your head" (README
 - Every error text the database stores goes through one chokepoint, `storedError` in `db.ts`. It redacts registered secrets, masks URLs and bounds the length. It covers `runs.error`, `manual_runs.error`, `transfers.error` (including the retry and cancel writers, which build text from an old error) and `control.reason`. Text returned to HTTP clients is not stored and is not covered.
 
 **Trade-off.** A hooked V4 pool is never used, so on some day it could have paid more output than the remaining sources. Purchases no longer fail on the hook check, and that is the accepted cost.
+
+## #37 — The quote's route is checked for hooks; the refusal record keeps the evidence first
+
+**Date:** 2026-11-30
+**Status:** accepted
+
+**Context.** `V4_NO_HOOKS` (#36) is a request. The response is not checked for it, and the route in the response is what `/swap` is built from. The refusal record of #36 also cut the Transfers at a fixed length, so the entries that explain a refusal could fall off the end.
+
+**Decision.**
+- `assertQuote` refuses, before anything is signed, a V4 pool in `quote.route` whose `hooks` is not the null address, and names the hook address(es). The API documents `hooks` as required on V4 pools and null when there is no hook. A V4 pool with a missing or malformed `hooks`, a pool of an unknown type, or a missing route is refused too. V2 and V3 pools are not checked for hooks unless they carry a `hooks` field.
+- A refused simulation's record keeps, in order: the refusal, the hook addresses of the route, the route string, then the Transfers. The Transfers of the output token, and those touching the address the output was refused for, come first; the rest follow in log order. They take whatever length the other parts leave of the 1000-character cap, and the count of the entries left out stays at the end.
+
+**Trade-off.** A route the API returns without a route list is refused, though the request-side exclusion would still hold. That is the price of failing closed.

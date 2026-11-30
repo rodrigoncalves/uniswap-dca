@@ -66,6 +66,7 @@ import {
   assertTransferTx,
   assertOutputTransfer,
   describeTransfers,
+  describeRoute,
   toBaseUnits,
   derivePrimaryType,
   assertOraclePriceWithinDeviation,
@@ -94,7 +95,7 @@ import {
   expectedTransfersPerDay,
 } from "./validation.js";
 import { UNIVERSAL_ROUTERS, CHAINLINK_FEEDS, PERMIT2_ADDRESS } from "./tokens.js";
-import { logger, registerSecret, sanitizeForStorage } from "./logger.js";
+import { logger, registerSecret, sanitizeForStorage, STORED_ERROR_MAX_LENGTH } from "./logger.js";
 import { buildReport, buildFundsAlert, sendReport, shouldSendReport } from "./report.js";
 import { balanceHealth, averageGasWei, projectedDailyGasWei, fundsAlert, GAS_SAMPLE_RUNS } from "./health.js";
 
@@ -322,14 +323,18 @@ async function runVerifiedFlow(config: Config, settings: Settings, client: Clien
     logs = (await simulate(client, account.address, approval ? [approval, swapResponse.swap] : [swapResponse.swap])) as ReceiptLog[];
     simulatedOut = assertOutputTransfer(logs, { tokenOut: config.tokenOut, recipient, minimumAmount }, UNIVERSAL_ROUTERS);
   } catch (err) {
-    // The failed run stores this error (runs.error), so the route and the
-    // Transfers behind the refusal stay on record (DECISIONS.md #36). Each part
-    // is sanitized and bounded so the refusal itself always fits.
-    const transfers = logs === undefined ? "not simulated" : describeTransfers(logs);
-    const route = quoteResponse.quote.routeString ?? "unknown";
-    throw new Error(
-      `pre-broadcast simulation failed: ${sanitizeForStorage(errorMessage(err), 380)}; route: ${sanitizeForStorage(route, 150)}; transfers: ${sanitizeForStorage(transfers, 400)}`
-    );
+    // The failed run stores this error (runs.error), so the refusal, the hooks
+    // and route of the quote, and the Transfers behind it stay on record
+    // (DECISIONS.md #36). The Transfers get the length the other parts leave.
+    const { hooks, route } = describeRoute(quoteResponse.quote);
+    const head = `pre-broadcast simulation failed: ${sanitizeForStorage(errorMessage(err), 380)}`;
+    const middle = `; hooks: ${sanitizeForStorage(hooks, 200)}; route: ${sanitizeForStorage(route, 200)}; transfers: `;
+    const room = STORED_ERROR_MAX_LENGTH - head.length - middle.length;
+    const transfers =
+      logs === undefined
+        ? "not simulated"
+        : describeTransfers(logs, { tokenOut: config.tokenOut, recipient, intermediaries: UNIVERSAL_ROUTERS }, room);
+    throw new Error(head + middle + sanitizeForStorage(transfers, room));
   }
 
   return {
