@@ -140,8 +140,20 @@ export interface QuoteResponse {
   permitData: PermitTypedData | null;
 }
 
+/**
+ * Pools a quote may route through (DECISIONS.md #36). V4 pools with hooks are
+ * excluded: a hook can supply the output token from its own balance, and the
+ * pre-broadcast simulation then refuses the swap (assertOutputTransfer). The
+ * API ignores hooksOptions unless V4 is listed, so both travel together.
+ */
+export const QUOTE_SOURCES = {
+  protocols: ["V2", "V3", "V4"],
+  hooksOptions: "V4_NO_HOOKS",
+} as const;
+
+/** Always sends QUOTE_SOURCES, whatever the caller passed: the exclusion cannot be bypassed. */
 export async function getQuote(apiKey: string, request: QuoteRequest): Promise<QuoteResponse> {
-  return postJson<QuoteResponse>("/quote", apiKey, request);
+  return postJson<QuoteResponse>("/quote", apiKey, { ...request, ...QUOTE_SOURCES });
 }
 
 export interface CreateSwapRequest {
