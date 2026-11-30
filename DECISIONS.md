@@ -687,6 +687,6 @@ General lesson: a security-policy value that's "reasonable in your head" (README
   4. The route string is cut at 200 characters and marked with `…`.
   5. Each Transfer is listed whole. The output token's Transfers and those touching the refused address come first, then the rest in log order. Once an entry does not fit, nothing after it is listed, and the omitted count is always stated.
 - Not guaranteed: every hook, every Transfer, or the whole route string when it exceeds its budget, and the error text past 380 characters.
-- The route check reads the route the API reports. It is not bound to the calldata that gets signed: `assertSwapTx` decodes only the deadline, and the route steps and route graph in the swap response are not inspected. The pre-broadcast simulation remains the backstop, and it only ensures the minimum output reaches the recipient.
+- The route check reads the route the API reports. It is not bound to the calldata that gets signed: `assertSwapTx` decodes only the deadline, and the route steps (`swapSteps`) and route graph (`routeGraph`) of the quote response are not inspected. The pre-broadcast simulation remains the backstop, and it only ensures the minimum output reaches the recipient.
 
 **Trade-off.** A purchase can be refused for a route the schema would accept: one with no `route`, a pool with no `type`, or a zero hook written without the `0x` prefix. The bot refuses rather than guesses, and that is the accepted cost.
