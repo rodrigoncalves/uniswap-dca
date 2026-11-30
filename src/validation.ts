@@ -809,6 +809,34 @@ export function assertOutputTransfer(
   return received;
 }
 
+const TRANSFER_LIST_LIMIT = 10;
+
+/**
+ * One entry per Transfer event, "<token> <from> -> <to> <raw value>", for the
+ * error stored with a failed run (DECISIONS.md #36). Never throws: it runs on
+ * the failure path, where a throw would replace the original error. Addresses
+ * are shown as the log has them, so a malformed one is still visible. Capped
+ * so a long route cannot bloat the stored error.
+ */
+export function describeTransfers(logs: readonly ReceiptLog[]): string {
+  try {
+    const events = parseEventLogs({
+      abi: TRANSFER_EVENT_ABI,
+      logs: logs.map((l) => ({ ...l, topics: [...l.topics] })) as never,
+      strict: false,
+    });
+    if (events.length === 0) return "none";
+    const entries = events.slice(0, TRANSFER_LIST_LIMIT).map((ev) => {
+      const { from, to, value } = ev.args as { from?: string; to?: string; value?: bigint };
+      return `${ev.address} ${from} -> ${to} ${value}`;
+    });
+    const left = events.length - entries.length;
+    return entries.join("; ") + (left > 0 ? ` (+${left} more)` : "");
+  } catch {
+    return "unreadable";
+  }
+}
+
 // ============================================================
 // decideRecovery -- after a BROADCAST (README.md invariant #4)
 // ============================================================
