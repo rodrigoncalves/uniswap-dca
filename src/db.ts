@@ -14,6 +14,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { getAddress } from "viem";
 import { toBaseUnits, limitReached, nextShareUnits, formatUnits, splitShares, assertWbtcConservation, GAS_POL_DECIMALS, GAS_USD_DECIMALS, type Settings } from "./validation.js";
+import { sanitizeForStorage } from "./logger.js";
 
 export type RunStatus = "PENDING" | "BROADCAST" | "CONFIRMED" | "FAILED" | "PAUSED";
 
@@ -318,7 +319,21 @@ export function recentTransferGasCostsPol(db: DatabaseSync, limit: number): stri
   return rows.map((row) => row.gas_cost_pol);
 }
 
+/**
+ * The one way error text reaches the database: sanitized (registered secrets
+ * redacted, URLs masked) and bounded, whoever wrote it. Every writer of an
+ * error column in this file goes through here, so a new caller cannot skip it
+ * (DECISIONS.md #36).
+ */
+function storedError(text: string): string;
+function storedError(text: string | null): string | null;
+function storedError(text: string | null | undefined): string | null | undefined;
+function storedError(text: string | null | undefined): string | null | undefined {
+  return text === null || text === undefined ? text : sanitizeForStorage(text);
+}
+
 function update(db: DatabaseSync, table: string, where: string, keys: (string | number)[], patch: RunPatch): void {
+  if (patch.error !== undefined) patch = { ...patch, error: storedError(patch.error) };
   const entries = Object.entries(patch).filter(([, value]) => value !== undefined);
   if (entries.length === 0) return;
 
@@ -404,7 +419,7 @@ export function setPaused(
     `INSERT INTO control (wallet, paused, paused_at, paused_until, reason)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (wallet) DO UPDATE SET paused = excluded.paused, paused_at = excluded.paused_at, paused_until = excluded.paused_until, reason = excluded.reason`
-  ).run(CONTROL_KEY, opts.paused ? 1 : 0, opts.pausedAt ?? new Date().toISOString(), opts.until ?? null, opts.reason ?? null);
+  ).run(CONTROL_KEY, opts.paused ? 1 : 0, opts.pausedAt ?? new Date().toISOString(), opts.until ?? null, storedError(opts.reason ?? null));
 }
 
 /**
@@ -989,6 +1004,7 @@ export function updateTransfer(
   expect: { status: "SENDING"; claimedAt: string } | { status: "BROADCAST"; txHash: string },
   patch: { status: "PENDING" | "BROADCAST" | "FAILED"; failure?: TransferFailure | null; nonce?: number; txHash?: string; error?: string | null }
 ): void {
+  if (patch.error !== undefined) patch = { ...patch, error: storedError(patch.error) };
   if (!(TRANSITIONS[expect.status] as readonly string[]).includes(patch.status)) throw new Error(`transfer #${id}: ${expect.status} -> ${patch.status} is not allowed`);
   assertFailureMatches(id, patch.status, patch.failure);
   if (patch.status === "BROADCAST" && (patch.nonce === undefined || !patch.txHash)) throw new Error(`transfer #${id}: BROADCAST needs its nonce and tx hash`);
@@ -1037,7 +1053,7 @@ export function recordTransferReceipt(
     db.prepare(
       `UPDATE transfers SET status = ?, failure = ?, error = ?, tx_hash = ?, block_number = ?, gas_used = ?, gas_cost_pol = ?, gas_cost_usd = ? WHERE id = ?`
     ).run(
-      receipt.status, receipt.failure, receipt.error, receipt.txHash, receipt.blockNumber,
+      receipt.status, receipt.failure, storedError(receipt.error), receipt.txHash, receipt.blockNumber,
       (BigInt(t.gasUsed ?? "0") + BigInt(receipt.gasUsed)).toString(),
       addDecimal(t.gasCostPol, receipt.gasCostPol, GAS_POL_DECIMALS),
       addDecimal(t.gasCostUsd, receipt.gasCostUsd, GAS_USD_DECIMALS),
@@ -1064,7 +1080,7 @@ export function retryTransfer(db: DatabaseSync, id: number, paused: boolean): { 
     if (!RETRYABLE.includes(t.failure)) return { ok: false, reason: `${t.failure} is not retryable -- inspect it by hand` };
     db.prepare(
       "UPDATE transfers SET status = 'PENDING', failure = NULL, nonce = NULL, prev_tx_hash = COALESCE(tx_hash, prev_tx_hash), tx_hash = NULL, block_number = NULL, claimed_at = NULL, error = ? WHERE id = ?"
-    ).run(`retry after ${t.txHash ?? "no tx"}${t.error === null ? "" : `: ${t.error}`}`, id);
+    ).run(storedError(`retry after ${t.txHash ?? "no tx"}${t.error === null ? "" : `: ${t.error}`}`), id);
     return { ok: true };
   });
 }
@@ -1076,7 +1092,7 @@ export function cancelTransfer(db: DatabaseSync, id: number): { ok: true } | { o
     if (!row) return { ok: false, reason: `transfer #${id} not found` };
     if (row.status === "SENDING" || row.status === "BROADCAST") return { ok: false, reason: "transfer is in flight -- wait for it to resolve" };
     if (row.status !== "PENDING" && row.status !== "FAILED") return { ok: false, reason: "only a pending or failed transfer can be canceled" };
-    db.prepare("UPDATE transfers SET status = 'CANCELED', failure = NULL, error = ? WHERE id = ?").run(`canceled from the app${row.error === null ? "" : `: ${row.error}`}`, id);
+    db.prepare("UPDATE transfers SET status = 'CANCELED', failure = NULL, error = ? WHERE id = ?").run(storedError(`canceled from the app${row.error === null ? "" : `: ${row.error}`}`), id);
     return { ok: true };
   });
 }

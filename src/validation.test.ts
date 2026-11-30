@@ -23,6 +23,7 @@ import {
   parseApproveAmount,
   MAX_APPROVE_AMOUNT,
   assertOutputTransfer,
+  describeTransfers,
   decideRecovery,
   RECOVERY_GRACE_SECONDS,
   MAX_SWAP_DEADLINE_SECONDS,
@@ -1178,4 +1179,43 @@ test("expectedTransfersPerDay: same/none -> 0; mixed -> distinct external destin
   assert.equal(expectedTransfersPerDay([null, null], WALLET, X), 0);
   assert.equal(expectedTransfersPerDay([DEST, null, DEST], WALLET, X), 1);
   assert.equal(expectedTransfersPerDay([DEST, DEST2, null], WALLET, X), 2);
+});
+
+// ============================================================
+// describeTransfers -- what a failed simulation records (DECISIONS.md #36)
+// ============================================================
+
+test("describeTransfers: no Transfer events reads as none", () => {
+  assert.equal(describeTransfers([]), "none");
+});
+
+test("describeTransfers: one entry per Transfer, token then from, to and raw value", () => {
+  const logs = [transferLog(USDT0, WALLET, ROUTER1, 1000000n), transferLog(WBTC, ROUTER2, COLD_WALLET, 5000n)];
+  assert.equal(
+    describeTransfers(logs),
+    `${USDT0} ${WALLET} -> ${ROUTER1} 1000000; ${WBTC} ${ROUTER2} -> ${COLD_WALLET} 5000`
+  );
+});
+
+test("describeTransfers: caps the list at ten and says how many were left out", () => {
+  const logs = Array.from({ length: 12 }, (_, i) => transferLog(WBTC, ROUTER1, COLD_WALLET, BigInt(i + 1)));
+  const text = describeTransfers(logs);
+  assert.equal(text.split("; ").length, 10);
+  assert.ok(text.endsWith(" (+2 more)"), text);
+});
+
+test("describeTransfers: a malformed Transfer address is shown raw and never throws", () => {
+  const logs = [transferLog(WBTC, ROUTER1, COLD_WALLET, 5n), { ...transferLog(WBTC, ROUTER1, COLD_WALLET, 7n), address: "0x1234" }];
+  let text = "";
+  assert.doesNotThrow(() => {
+    text = describeTransfers(logs);
+  });
+  assert.match(text, / 0x1234 /);
+});
+
+test("describeTransfers: a non-Transfer log is skipped; a Transfer that cannot be decoded reads as unreadable, never throws", () => {
+  const transferTopic = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+  assert.equal(describeTransfers([{ address: WBTC, topics: ["0xdeadbeef"], data: "0x" } as never]), "none");
+  const broken = { address: WBTC, topics: [transferTopic], data: "0x" } as never; // indexed from/to missing
+  assert.equal(describeTransfers([broken]), "unreadable");
 });

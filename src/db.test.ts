@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { openDb, claimDay, getRun, updateRun, listRuns, isPaused, setPaused, getControl, insertManualRun, updateManualRun, listManualRuns, listAllRuns, getSecret, putSecret, deleteSecret, claimTotpStep, resetTotpStep, createStrategy, getStrategy, listStrategies, updateStrategy, claimScheduledRun, claimManualRun, confirmScheduledRun, listRunShares, strategyUnits, completeReachedStrategies, activeAmounts, setShareResults, listStrategyHistory, deleteStrategy, createSession, sessionExpiresAt, deleteSession, deleteAllSessions, SESSION_TTL_MS, recentGasCostsPol, recentTransferGasCostsPol, getSettings, saveSettings, countInFlight, getReportMode, setReportMode, getAlertDays, setAlertDays, setStrategyDestination, listTransfers, hasOpenTransfers, claimTransfer, updateTransfer, recordTransferReceipt, retryTransfer, cancelTransfer, TransferStaleError } from "./db.js";
 import { assertPrivateKeyUnchanged, loadPrivateKey, storePrivateKey } from "./setup.js";
 import { parsePrivateKey, splitShares, ValidationError } from "./validation.js";
+import { registerSecret, STORED_ERROR_MAX_LENGTH } from "./logger.js";
 
 const WALLET = "0x000000000000000000000000000000000000000A";
 
@@ -1402,4 +1403,69 @@ test("migrate: a v12 transfers table without prev_tx_hash gains it (idempotent)"
   } finally {
     rmSync(join(path, ".."), { recursive: true, force: true });
   }
+});
+
+// DECISIONS.md #36: every stored error text is sanitized and bounded where it is written.
+const SECRET = "db-registered-key-9042";
+const LEAKY = `destination https://rpc.example.test/v2/db-path-key-7731 ${SECRET} ${"z".repeat(3000)}`;
+const DEST = "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045";
+
+function assertStoredSafe(text: string | null | undefined, label: string): void {
+  assert.ok(text, `${label}: an error was expected`);
+  assert.ok(!text.includes("db-path-key-7731"), `${label}: a URL key was stored`);
+  assert.ok(!text.includes(SECRET), `${label}: a registered secret was stored`);
+  assert.ok(!/https?:\/\//.test(text), `${label}: a URL was stored`);
+  assert.ok(text.length <= STORED_ERROR_MAX_LENGTH, `${label}: ${text.length} characters stored`);
+}
+
+function insertTransfer(db: DatabaseSync, destination: string): number {
+  const r = db
+    .prepare("INSERT INTO transfers (wallet, date, destination, amount, status, created_at) VALUES (?, ?, ?, ?, 'PENDING', ?)")
+    .run(WALLET, "2026-01-15", destination, "1000", "2026-01-15T00:00:00.000Z");
+  return Number(r.lastInsertRowid);
+}
+
+test("every writer stores a sanitized, bounded error: runs, manual runs, pause reason, transfers", () => {
+  registerSecret(SECRET);
+  const db = openDb(":memory:");
+  claimDay(db, WALLET, "2026-01-15");
+  updateRun(db, WALLET, "2026-01-15", { status: "FAILED", error: LEAKY });
+  assertStoredSafe(getRun(db, WALLET, "2026-01-15")!.error, "runs.error");
+
+  const m = insertManualRun(db, WALLET, "2026-01-15", "2026-01-15T01:00:00.000Z", 1);
+  updateManualRun(db, m, { status: "FAILED", error: LEAKY });
+  assertStoredSafe(listManualRuns(db, { wallet: WALLET }).find((r) => r.manualId === m)!.error, "manual_runs.error");
+
+  setPaused(db, { paused: true, reason: LEAKY });
+  assertStoredSafe(getControl(db)!.reason, "control.reason");
+
+  // updateTransfer: a refused destination, the adversarial case
+  const bad = insertTransfer(db, LEAKY);
+  claimTransfer(db, bad, "2026-01-15T02:00:00.000Z", "2026-01-15T01:00:00.000Z");
+  updateTransfer(db, bad, { status: "SENDING", claimedAt: "2026-01-15T02:00:00.000Z" }, { status: "FAILED", failure: "bad_destination", error: LEAKY });
+  assertStoredSafe(listTransfers(db, { wallet: WALLET }).find((t) => t.id === bad)!.error, "transfers.error (updateTransfer)");
+
+  // recordTransferReceipt: a receipt whose error text is adversarial; its gas is split over the day's share to DEST
+  const strategy = createStrategy(db, { label: "dest", amount: "1000", endDate: null, createdAt: "2026-01-15T00:00:00.000Z" });
+  db.prepare("INSERT INTO run_shares (strategy_id, wallet, date, amount_in, destination) VALUES (?, ?, ?, ?, ?)").run(strategy, WALLET, "2026-01-15", "1000", DEST);
+  const receipt = insertTransfer(db, DEST);
+  claimTransfer(db, receipt, "2026-01-15T03:00:00.000Z", "2026-01-15T02:30:00.000Z");
+  updateTransfer(db, receipt, { status: "SENDING", claimedAt: "2026-01-15T03:00:00.000Z" }, { status: "BROADCAST", nonce: 7, txHash: `0x${"ab".repeat(32)}` });
+  recordTransferReceipt(db, receipt, {
+    txHash: `0x${"ab".repeat(32)}`, status: "FAILED", failure: "reverted", error: LEAKY,
+    blockNumber: "1", gasUsed: "1", gasCostPol: "0.000001", gasCostUsd: "0.0001",
+  });
+  assertStoredSafe(listTransfers(db, { wallet: WALLET }).find((t) => t.id === receipt)!.error, "transfers.error (recordTransferReceipt)");
+
+  // retry and cancel build new text from the row's old error: a row written before this rule
+  const retry = insertTransfer(db, "0x1111111111111111111111111111111111111111");
+  db.prepare("UPDATE transfers SET status = 'FAILED', failure = 'reverted', error = ? WHERE id = ?").run(LEAKY, retry);
+  assert.deepEqual(retryTransfer(db, retry, false), { ok: true });
+  assertStoredSafe(listTransfers(db, { wallet: WALLET }).find((t) => t.id === retry)!.error, "transfers.error (retryTransfer)");
+
+  const cancel = insertTransfer(db, "0x2222222222222222222222222222222222222222");
+  db.prepare("UPDATE transfers SET status = 'FAILED', failure = 'reverted', error = ? WHERE id = ?").run(LEAKY, cancel);
+  assert.deepEqual(cancelTransfer(db, cancel), { ok: true });
+  assertStoredSafe(listTransfers(db, { wallet: WALLET }).find((t) => t.id === cancel)!.error, "transfers.error (cancelTransfer)");
+  db.close();
 });

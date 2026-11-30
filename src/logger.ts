@@ -67,3 +67,19 @@ export const logger = {
   warn: (message: string, fields?: LogFields) => emit("warn", message, fields),
   error: (message: string, fields?: LogFields) => emit("error", message, fields),
 };
+
+/** Upper bound for any text stored in a run's error (runs.error). */
+export const STORED_ERROR_MAX_LENGTH = 1000;
+
+const URL_PATTERN = /\b(?:https?|wss?):\/\/[^\s"'<>]+/gi;
+
+/**
+ * Text that will be stored (not just logged): registered secrets redacted, any
+ * URL masked (RPC and API endpoints are credentials when they carry a key, and
+ * a node error often echoes them), then cut to `maxLength`. The database is not
+ * covered by logger redaction alone, so this runs on every stored error.
+ */
+export function sanitizeForStorage(text: string, maxLength = STORED_ERROR_MAX_LENGTH): string {
+  const clean = redact(text).replace(URL_PATTERN, "<url>");
+  return clean.length > maxLength ? `${clean.slice(0, maxLength - 1)}…` : clean;
+}
