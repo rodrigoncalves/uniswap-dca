@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ValidationError,
+  describeRefusal,
+  fitEntries,
+  REFUSAL_BUDGET,
   parsePrivateKey,
   assertQuote,
   assertPermit,
@@ -49,6 +52,7 @@ import {
   routeHookAddresses,
 } from "./validation.js";
 import { encodeFunctionData as encodeFn, encodeEventTopics, encodeAbiParameters } from "viem";
+import { STORED_ERROR_MAX_LENGTH } from "./logger.js";
 
 // ============================================================ private key (F1d)
 
@@ -1321,14 +1325,132 @@ test("routeHookAddresses: lists the hooks of V4 pools once each, zero address in
   assert.deepEqual(routeHookAddresses([[v2Pool(), v3Pool()]]), []);
 });
 
-test("describeRoute: the hooks and the route string, with the route string coerced and never a throw", () => {
+test("describeRoute: the hooks as a list and the route string, coerced; never a throw", () => {
   assert.deepEqual(describeRoute({ route: [[v2Pool()], [v4Pool({ hooks: HOOK_A })]], routeString: "USDT0 -- V4 -- WBTC" }), {
-    hooks: HOOK_A,
+    hooks: [HOOK_A],
     route: "USDT0 -- V4 -- WBTC",
   });
-  assert.deepEqual(describeRoute({ route: [[v2Pool()]] }), { hooks: "none", route: "unknown" });
+  assert.deepEqual(describeRoute({ route: [[v2Pool()]] }), { hooks: [], route: "unknown" });
   assert.equal(describeRoute({ routeString: 42 }).route, "42");
   assert.equal(describeRoute({ routeString: 10n }).route, "unreadable");
   assert.doesNotThrow(() => describeRoute({ route: "not a list", routeString: { nested: [10n] } }));
-  assert.equal(describeRoute({ route: "not a list" }).hooks, "none");
+  assert.deepEqual(describeRoute({ route: "not a list" }).hooks, []);
+});
+
+// ============================================================ a route it cannot verify (DECISIONS.md #37)
+
+test("assertQuote: accepts each hookless route the schema allows, with its pool types: V2 only, V3 only, V4 only, mixed over hops", () => {
+  for (const route of [
+    [[v2Pool()]],
+    [[v3Pool()]],
+    [[v4Pool()]],
+    [[v2Pool(), v3Pool()], [v4Pool()]],
+    [[v2Pool()], [v4Pool({ hooks: NULL_HOOK }), v3Pool()]],
+  ]) {
+    assert.doesNotThrow(() => assertQuote({ ...baseQuote(), route }, baseQuoteExpectation()));
+  }
+});
+
+const UNVERIFIABLE: [string, unknown, string][] = [
+  ["route missing", undefined, "route:"],
+  ["route a string", "USDT0 -- V4 -- WBTC", "route:"],
+  ["route empty", [], "route:"],
+  ["hop empty", [[]], "route[0]: not a non-empty list"],
+  ["second hop empty", [[v2Pool()], []], "route[1]: not a non-empty list"],
+  ["hop not a list", [v2Pool()], "route[0]: not a non-empty list"],
+  ["pool not an object", [["not a pool"]], "route[0][0]: not a pool"],
+  ["pool without a type", [[{ tickSpacing: "10" }]], "pool type missing"],
+  ["pool type unknown", [[{ type: "v5-pool" }]], "unknown"],
+  ["pool type not a string", [[{ type: 4 }]], "unknown"],
+  ["v4 pool without hooks", [[v4Pool({})]], "hooks missing or malformed"],
+  ["v4 hooks zero without 0x prefix", [[v4Pool({ hooks: "0".repeat(40) })]], "hooks missing or malformed"],
+  ["v4 hooks zero with 0X prefix", [[v4Pool({ hooks: "0X" + "0".repeat(40) })]], "hooks missing or malformed"],
+  ["v4 hooks one digit short", [[v4Pool({ hooks: "0x" + "0".repeat(39) })]], "hooks missing or malformed"],
+  ["v4 hooks with a leading space", [[v4Pool({ hooks: " " + NULL_HOOK })]], "hooks missing or malformed"],
+  ["v4 hooks null", [[v4Pool({ hooks: null })]], "hooks missing or malformed"],
+  ["v4 hooks a number", [[v4Pool({ hooks: 0 })]], "hooks missing or malformed"],
+  ["v3 pool with hooks zero without 0x prefix", [[{ ...v3Pool(), hooks: "0".repeat(40) }]], "hooks missing or malformed"],
+  ["v4 pool with a hook", [[v4Pool({ hooks: HOOK_A })]], `hook ${HOOK_A}`],
+  ["v3 pool with a hook", [[{ ...v3Pool(), hooks: HOOK_B }]], `hook ${HOOK_B}`],
+];
+for (const [label, route, expected] of UNVERIFIABLE) {
+  test(`assertQuote: refuses a route it cannot verify: ${label}`, () => {
+    assertRejects(() => assertQuote({ ...baseQuote(), route } as never, baseQuoteExpectation()), expected);
+  });
+}
+
+// ============================================================ fitEntries
+
+test("fitEntries: whole entries in order, the omitted count last, nothing after an entry that does not fit", () => {
+  assert.equal(fitEntries(["aa", "bbbb", "c"], 18), "aa; bbbb; c");
+  assert.equal(fitEntries(["aa", "bbbb", "c"], 12), "aa (+2 more)");
+  assert.equal(fitEntries(["a", "b", "c"], 100, 2), "a; b (+1 more)");
+  assert.equal(fitEntries(["aa"], 1), "(+1 more)");
+  assert.equal(fitEntries([], 10), "");
+});
+
+// ============================================================ the stored refusal under long inputs (DECISIONS.md #37)
+
+const REFUSAL_HEAD = "pre-broadcast simulation failed: ";
+const address = (i: number) => "0x" + i.toString(16).padStart(40, "0");
+const refusalFocus = { tokenOut: WBTC, recipient: WALLET, intermediaries: [ROUTER1] };
+
+function refusal(overrides: Partial<Parameters<typeof describeRefusal>[0]> = {}): string {
+  return describeRefusal({ error: "boom", quote: { route: [[v4Pool()]], routeString: "USDT0 -- V4 -- WBTC" }, logs: undefined, focus: refusalFocus, ...overrides });
+}
+
+test("describeRefusal: stays within the stored cap for any input, and keeps its head", () => {
+  const text = describeRefusal({
+    error: "E".repeat(20_000),
+    quote: { route: [Array.from({ length: 80 }, (_, i) => v4Pool({ hooks: address(i + 1) }))], routeString: "R".repeat(20_000) },
+    logs: Array.from({ length: 1500 }, (_, i) => transferLog(i % 2 ? WBTC : OTHER_TOKEN, address(i + 5000), address(i + 9000), 10n ** 77n + BigInt(i))),
+    focus: refusalFocus,
+  });
+  assert.ok(text.length <= STORED_ERROR_MAX_LENGTH, `${text.length} characters`);
+  assert.ok(text.startsWith(REFUSAL_HEAD));
+});
+
+test("describeRefusal: a long error is cut at its budget and marked", () => {
+  const text = refusal({ error: "E".repeat(20_000), logs: undefined });
+  assert.ok(text.startsWith(`${REFUSAL_HEAD}${"E".repeat(REFUSAL_BUDGET.error - 1)}…; hooks: `), text.slice(0, 500));
+});
+
+test("describeRefusal: hooks are listed whole or counted, never cut mid-address", () => {
+  const text = refusal({ quote: { route: [Array.from({ length: 60 }, (_, i) => v4Pool({ hooks: address(i + 1) }))], routeString: "x" } });
+  const hooksPart = /; hooks: (.*?); route: /.exec(text)![1]!;
+  assert.ok(hooksPart.length <= REFUSAL_BUDGET.hooks, hooksPart);
+  const [list, more] = hooksPart.split(" (+");
+  const shown = list!.split("; ");
+  for (const hook of shown) assert.match(hook, /^0x[0-9a-f]{40}$/);
+  assert.equal(shown.length + Number(more!.replace(" more)", "")), 60);
+});
+
+test("describeRefusal: a long route string is cut at its budget and marked", () => {
+  const text = refusal({ quote: { route: [[v2Pool()]], routeString: "R".repeat(20_000) } });
+  assert.ok(text.includes(`; route: ${"R".repeat(REFUSAL_BUDGET.route - 1)}…; transfers: `), text);
+});
+
+test("describeRefusal: the output token's Transfers come first, whole, and the omitted ones are counted", () => {
+  const noise = Array.from({ length: 1500 }, (_, i) => transferLog(OTHER_TOKEN, address(i + 5000), address(i + 9000), BigInt(i)));
+  const refused = transferLog(WBTC, ROUTER1, COLD_WALLET, 5n); // the output token to a third party
+  const text = refusal({ logs: [...noise, refused] });
+  const transfers = /; transfers: (.*) \(\+(\d+) more\)$/.exec(text)!;
+  const shown = transfers[1]!.split("; ");
+  assert.equal(shown[0], describeTransfers([refused]));
+  assert.equal(shown.length + Number(transfers[2]), 1501);
+});
+
+test("describeRefusal: a Transfer too long for the room is counted and never cut", () => {
+  const text = refusal({ logs: [transferLog("0x" + "a".repeat(2000), WALLET, WALLET, 1n), transferLog(OTHER_TOKEN, WALLET, WALLET, 2n)] });
+  assert.ok(text.endsWith("; transfers: (+2 more)"), text);
+  assert.ok(!text.includes("aaaaaaaaaa"));
+});
+
+test("describeRefusal: odd input never throws, and reads as unreadable or unknown", () => {
+  const text = refusal({
+    quote: { route: [[{ type: "v4-pool", hooks: 10n }]], routeString: 10n } as never,
+    logs: [transferLog(WBTC, ROUTER1, COLD_WALLET, 1n)],
+  });
+  assert.ok(text.includes("; hooks: unreadable; route: unreadable; transfers: "), text);
+  assert.doesNotThrow(() => refusal({ quote: { route: "not a list", routeString: { toJSON: () => { throw new Error("no"); } } } as never }));
 });

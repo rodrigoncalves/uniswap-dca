@@ -13,6 +13,7 @@
 import { getAddress, isAddress, decodeFunctionData, parseEventLogs } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { PERMIT2_ADDRESS, UNIVERSAL_ROUTERS, CHAINLINK_FEEDS } from "./tokens.js";
+import { sanitizeForStorage, STORED_ERROR_MAX_LENGTH } from "./logger.js";
 
 export class ValidationError extends Error {
   constructor(problems: string[]) {
@@ -128,8 +129,9 @@ export function assertQuote(quote: QuoteToValidate, expect: QuoteExpectation): v
   if (problems.length > 0) fail(problems);
 }
 
-const NULL_HOOK = /^(0x)?0{40}$/i;
-const HOOK_SHAPE = /^(0x)?[0-9a-fA-F]{40}$/;
+/** The hook of a pool without one: exactly this string (OAS V4PoolInRoute.hooks, null address). */
+const NULL_HOOK = `0x${"00".repeat(20)}`;
+const HOOK_SHAPE = /^0x[0-9a-fA-F]{40}$/;
 const POOL_TYPES = ["v2-pool", "v3-pool", "v4-pool"];
 
 /** A V4 pool is one the API names so, or one that carries a hooks field (only V4 pools have one). */
@@ -138,21 +140,22 @@ function isV4Pool(pool: Record<string, unknown>): boolean {
 }
 
 /**
- * Refuses a quote whose route holds a V4 pool with hooks (DECISIONS.md #36):
- * `V4_NO_HOOKS` is only a request, so the response is checked too, before
- * anything is signed. Hookless pools carry the null address. Fails closed: a
- * missing route, an unknown pool type, or a V4 pool whose hooks field is
- * missing or malformed is refused.
+ * Refuses a route the bot cannot verify, before anything is signed (DECISIONS.md
+ * #37). `V4_NO_HOOKS` is only a request, so the route in the response is checked
+ * too. Refused: a missing or empty route, an empty or non-list hop, a pool that
+ * is not an object or has no known type, and a V4 pool whose hooks is not exactly
+ * the 0x-prefixed null address. Any other hook is named. A pool that carries a
+ * hooks field is checked the same way, whatever its type.
  */
 function checkRouteHooks(route: unknown, problems: string[]): void {
-  if (!Array.isArray(route)) {
-    problems.push("route: missing or not a list of hops, so the V4 hooks cannot be checked");
+  if (!Array.isArray(route) || route.length === 0) {
+    problems.push("route: missing or empty, so its pools and V4 hooks cannot be checked");
     return;
   }
   const hooked = new Set<string>();
   route.forEach((hop: unknown, h: number) => {
-    if (!Array.isArray(hop)) {
-      problems.push(`route[${h}]: not a list of pools`);
+    if (!Array.isArray(hop) || hop.length === 0) {
+      problems.push(`route[${h}]: not a non-empty list of pools`);
       return;
     }
     hop.forEach((pool: unknown, p: number) => {
@@ -162,14 +165,14 @@ function checkRouteHooks(route: unknown, problems: string[]): void {
         return;
       }
       const fields = pool as Record<string, unknown>;
-      if (fields.type !== undefined && !POOL_TYPES.includes(fields.type as string)) {
-        problems.push(`${where}: unknown pool type ${JSON.stringify(fields.type)}`);
+      if (typeof fields.type !== "string" || !POOL_TYPES.includes(fields.type)) {
+        problems.push(`${where}: pool type missing or unknown (${fields.type === undefined ? "missing" : JSON.stringify(fields.type)})`);
         return;
       }
       if (!isV4Pool(fields)) return;
       if (typeof fields.hooks !== "string" || !HOOK_SHAPE.test(fields.hooks)) {
-        problems.push(`${where}: V4 pool with a missing or malformed hooks field`);
-      } else if (!NULL_HOOK.test(fields.hooks)) {
+        problems.push(`${where}: hooks missing or malformed (must be the 0x-prefixed null address ${NULL_HOOK})`);
+      } else if (fields.hooks !== NULL_HOOK) {
         hooked.add(fields.hooks);
       }
     });
@@ -180,9 +183,8 @@ function checkRouteHooks(route: unknown, problems: string[]): void {
 }
 
 /**
- * The hook addresses of a route's V4 pools, each once, zero address included;
- * "none" when there is no V4 pool. For the record of a refused simulation, so
- * it never throws.
+ * The hook addresses of a route's V4 pools, each once, zero address included.
+ * Empty when there is no V4 pool. Never throws.
  */
 export function routeHookAddresses(route: unknown): string[] {
   try {
@@ -212,13 +214,34 @@ function text(value: unknown): string {
   }
 }
 
-/** The route and hooks of a quote, as text for the record of a refused simulation. Never throws. */
-export function describeRoute(quote: { route?: unknown; routeString?: unknown }): { hooks: string; route: string } {
-  const hooks = routeHookAddresses(quote.route);
+/** The hooks (one entry each) and the route string of a quote, for the record of a refused simulation. Never throws. */
+export function describeRoute(quote: { route?: unknown; routeString?: unknown }): { hooks: string[]; route: string } {
   return {
-    hooks: hooks.length === 0 ? "none" : hooks.join(" "),
+    hooks: routeHookAddresses(quote.route),
     route: quote.routeString === undefined || quote.routeString === null ? "unknown" : text(quote.routeString),
   };
+}
+
+/**
+ * Whole entries joined by "; ", as many as fit `budget` characters, then how many
+ * were left out as " (+N more)". An entry is never cut, and nothing after an
+ * entry that does not fit is listed, so the order of `entries` is the priority.
+ */
+export function fitEntries(entries: readonly string[], budget: number, limit = Number.POSITIVE_INFINITY): string {
+  const shown: string[] = [];
+  let length = 0;
+  for (const entry of entries) {
+    if (shown.length === limit) break;
+    const left = entries.length - shown.length - 1;
+    const next = length + (shown.length > 0 ? 2 : 0) + entry.length;
+    const suffix = left > 0 ? ` (+${left} more)`.length : 0;
+    if (next + suffix > budget) break;
+    shown.push(entry);
+    length = next;
+  }
+  const left = entries.length - shown.length;
+  const list = shown.join("; ");
+  return left === 0 ? list : shown.length === 0 ? `(+${left} more)` : `${list} (+${left} more)`;
 }
 
 // ============================================================
@@ -915,14 +938,10 @@ export interface TransferFocus {
 }
 
 /**
- * One entry per Transfer event, "<token> <from> -> <to> <raw value>", for the
- * error stored with a failed run (DECISIONS.md #36). Never throws: it runs on
- * the failure path, where a throw would replace the original error. Addresses
- * are shown as the log has them, so a malformed one is still visible.
- *
- * With a `focus`, the output token's Transfers and those touching a refused
- * address come first, then the rest, in log order. Entries are kept whole and
- * only as many as fit `budget` characters; the rest are counted in "(+N more)".
+ * One entry per Transfer event, "<token> <from> -> <to> <raw value>". With a
+ * `focus`, the output token's Transfers and those touching a refused address come
+ * first, then the rest, each group in log order. Addresses are shown as the log
+ * has them, so a malformed one is still visible. Never throws.
  */
 export function describeTransfers(logs: readonly ReceiptLog[], focus?: TransferFocus, budget = Number.POSITIVE_INFINITY): string {
   try {
@@ -945,30 +964,50 @@ export function describeTransfers(logs: readonly ReceiptLog[], focus?: TransferF
         refused.add(key(to));
       }
     });
+    const isRefused = (address: string | undefined) => address !== undefined && refused.has(key(address));
     const entries = events.map((ev, i) => {
       const { from, to, value } = args[i]!;
-      const isRefused = (address: string | undefined) => address !== undefined && refused.has(key(address));
       const touches = focus !== undefined && (key(ev.address) === tokenOut || isRefused(from) || isRefused(to));
       return { text: `${ev.address} ${from} -> ${to} ${value}`, touches };
     });
     const ordered = [...entries.filter((e) => e.touches), ...entries.filter((e) => !e.touches)];
-
-    const shown: string[] = [];
-    let length = 0;
-    for (const entry of ordered) {
-      if (shown.length === TRANSFER_LIST_LIMIT) break;
-      const left = events.length - shown.length - 1;
-      const next = length + (shown.length > 0 ? 2 : 0) + entry.text.length;
-      const suffixLength = left > 0 ? ` (+${left} more)`.length : 0;
-      if (next + suffixLength > budget) break;
-      shown.push(entry.text);
-      length = next;
-    }
-    const left = events.length - shown.length;
-    const list = shown.join("; ");
-    return left === 0 ? list : shown.length === 0 ? `(+${left} more)` : `${list} (+${left} more)`;
+    return fitEntries(
+      ordered.map((e) => e.text),
+      budget,
+      TRANSFER_LIST_LIMIT
+    );
   } catch {
     return "unreadable";
+  }
+}
+
+/** Budgets of the refusal record, in characters: the error, the hooks and the route string (DECISIONS.md #37). */
+export const REFUSAL_BUDGET = { error: 380, hooks: 200, route: 200 } as const;
+const REFUSAL_HEAD = "pre-broadcast simulation failed: ";
+
+/**
+ * The error a refused simulation stores (DECISIONS.md #37): the refusal, the
+ * route's hooks, the route string, then the Transfers, which take the room the
+ * others leave. Always within STORED_ERROR_MAX_LENGTH; it runs on the failure path,
+ * so it never throws. Every part is sanitized (secrets redacted, URLs masked).
+ */
+export function describeRefusal(input: {
+  error: string;
+  quote: { route?: unknown; routeString?: unknown };
+  logs: readonly ReceiptLog[] | undefined;
+  focus: TransferFocus;
+}): string {
+  const head = `${REFUSAL_HEAD}${sanitizeForStorage(input.error, REFUSAL_BUDGET.error)}`;
+  try {
+    const { hooks, route } = describeRoute(input.quote);
+    const hooksText =
+      hooks.length === 0 ? "none" : fitEntries(hooks.map((h) => sanitizeForStorage(h, REFUSAL_BUDGET.hooks)), REFUSAL_BUDGET.hooks);
+    const middle = `; hooks: ${hooksText}; route: ${sanitizeForStorage(route, REFUSAL_BUDGET.route)}; transfers: `;
+    const room = STORED_ERROR_MAX_LENGTH - head.length - middle.length;
+    const transfers = input.logs === undefined ? "not simulated" : describeTransfers(input.logs, input.focus, room);
+    return head + middle + sanitizeForStorage(transfers, room);
+  } catch {
+    return head;
   }
 }
 

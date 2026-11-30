@@ -670,15 +670,22 @@ General lesson: a security-policy value that's "reasonable in your head" (README
 
 **Trade-off.** A hooked V4 pool is never used, so on some day it could have paid more output than the remaining sources. Purchases no longer fail on the hook check, and that is the accepted cost.
 
-## #37 — The quote's route is checked for hooks; the refusal record keeps the evidence first
+## #37 — The quote's route is verified before signing; the refusal record keeps its evidence first
 
 **Date:** 2026-11-30
 **Status:** accepted
 
-**Context.** `V4_NO_HOOKS` (#36) is a request. The response is not checked for it, and the route in the response is what `/swap` is built from. The refusal record of #36 also cut the Transfers at a fixed length, so the entries that explain a refusal could fall off the end.
+**Context.** `V4_NO_HOOKS` (#36) is a request, so the route in the response is checked too; `/swap` is built from it. The refusal record of #36 cut the Transfers at a fixed length, so the entries that explain a refusal could fall off the end.
 
 **Decision.**
-- `assertQuote` refuses, before anything is signed, a V4 pool in `quote.route` whose `hooks` is not the null address, and names the hook address(es). The API documents `hooks` as required on V4 pools and null when there is no hook. A V4 pool with a missing or malformed `hooks`, a pool of an unknown type, or a missing route is refused too. V2 and V3 pools are not checked for hooks unless they carry a `hooks` field.
-- A refused simulation's record keeps, in order: the refusal, the hook addresses of the route, the route string, then the Transfers. The Transfers of the output token, and those touching the address the output was refused for, come first; the rest follow in log order. They take whatever length the other parts leave of the 1000-character cap, and the count of the entries left out stays at the end.
+- `assertQuote` refuses a route it cannot verify, before anything is signed. Refused: a route that is missing or empty; a hop that is missing or empty; a pool with no known type (`v2-pool`, `v3-pool`, `v4-pool`); a V4 pool whose `hooks` is not exactly the 0x-prefixed null address. A hook that is not the null address is named in the error.
+- The schema makes `route` optional (`ClassicQuote` lists no required fields) and gives the V2 and V3 `type` a default instead of requiring it. We refuse both anyway: the bot does not guess the shape of a route. Hookless V2-only, V3-only, V4-only and mixed routes, with their `type` and `hooks` fields as the schema names them, are accepted; tests cover each shape.
+- The record of a refused simulation is `pre-broadcast simulation failed: <error>; hooks: <hooks>; route: <route>; transfers: <transfers>`. For any input:
+  1. The text is at most 1000 characters and starts with `pre-broadcast simulation failed: `.
+  2. The error is cut at 380 characters and marked with `…`.
+  3. Each hook is listed whole, or the list ends with `(+N more)`. No address is cut.
+  4. The route string is cut at 200 characters and marked with `…`.
+  5. Each Transfer is listed whole. The output token's Transfers and those touching the refused address come first, then the rest in log order. Once an entry does not fit, nothing after it is listed, and the omitted count is always stated.
+- Not guaranteed: every hook, every Transfer, or the whole route string when it exceeds its budget, and the error text past 380 characters.
 
-**Trade-off.** A route the API returns without a route list is refused, though the request-side exclusion would still hold. That is the price of failing closed.
+**Trade-off.** A purchase can be refused for a route the schema would accept: one with no `route`, a pool with no `type`, or a zero hook written without the `0x` prefix. The bot refuses rather than guesses, and that is the accepted cost.
