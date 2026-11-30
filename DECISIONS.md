@@ -675,7 +675,7 @@ General lesson: a security-policy value that's "reasonable in your head" (README
 **Date:** 2026-11-30
 **Status:** accepted
 
-**Context.** `V4_NO_HOOKS` (#36) is a request, so the route in the response is checked too; `/swap` is built from it. The refusal record of #36 cut the Transfers at a fixed length, so the entries that explain a refusal could fall off the end.
+**Context.** `V4_NO_HOOKS` (#36) is a request, so the route in the response is checked too. The refusal record of #36 cut the Transfers at a fixed length, so the entries that explain a refusal could fall off the end.
 
 **Decision.**
 - `assertQuote` refuses a route it cannot verify, before anything is signed. Refused: a route that is missing or empty; a hop that is missing or empty; a pool with no known type (`v2-pool`, `v3-pool`, `v4-pool`); a V4 pool whose `hooks` is not exactly the 0x-prefixed null address. A hook that is not the null address is named in the error.
@@ -687,5 +687,6 @@ General lesson: a security-policy value that's "reasonable in your head" (README
   4. The route string is cut at 200 characters and marked with `…`.
   5. Each Transfer is listed whole. The output token's Transfers and those touching the refused address come first, then the rest in log order. Once an entry does not fit, nothing after it is listed, and the omitted count is always stated.
 - Not guaranteed: every hook, every Transfer, or the whole route string when it exceeds its budget, and the error text past 380 characters.
+- The route check reads the route the API reports. It is not bound to the calldata that gets signed: `assertSwapTx` decodes only the deadline, and the route steps and route graph in the swap response are not inspected. The pre-broadcast simulation remains the backstop, and it only ensures the minimum output reaches the recipient.
 
 **Trade-off.** A purchase can be refused for a route the schema would accept: one with no `route`, a pool with no `type`, or a zero hook written without the `0x` prefix. The bot refuses rather than guesses, and that is the accepted cost.
