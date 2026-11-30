@@ -655,3 +655,17 @@ General lesson: a security-policy value that's "reasonable in your head" (README
 - The edit dialog applies the same rule live via `setCustomValidity`, leaving the empty field valid, so the browser blocks the save before the PATCH.
 
 **Trade-off.** Lowering a cap to just above the invested total is still possible (60 after 60.5 is refused, 60.5 after 60 is not), so a strategy can be left with a tiny budget; stopping further buying by hand remains the "Complete" button. No migration: existing rows are untouched, and the fix for one already below its total is to raise or clear the cap.
+
+## #36 — Quotes exclude V4 pools with hooks; refused simulations keep their route
+
+**Date:** 2026-11-30
+**Status:** accepted
+
+**Context.** A Uniswap v4 pool with a hook can supply the output token from its own balance, through the pool manager. The pre-broadcast simulation (`assertOutputTransfer`) correctly refuses such a swap, so a quote that routes through a hooked pool makes the purchase fail.
+
+**Decision.**
+- `getQuote` always asks for V2, V3 and V4 pools without hooks: `protocols` plus `hooksOptions: "V4_NO_HOOKS"`, sent together because the API ignores `hooksOptions` unless V4 is listed. Callers cannot override it. `assertOutputTransfer` is unchanged.
+- A refused simulation stores its refusal with the quote's route and the simulated Transfer events in the run's error, so a failed day can be explained later. The stored text is bounded in length, and diagnostics never throw.
+- Every error text the database stores goes through one chokepoint, `storedError` in `db.ts`. It redacts registered secrets, masks URLs and bounds the length. It covers `runs.error`, `manual_runs.error`, `transfers.error` (including the retry and cancel writers, which build text from an old error) and `control.reason`. Text returned to HTTP clients is not stored and is not covered.
+
+**Trade-off.** A hooked V4 pool is never used, so on some day it could have paid more output than the remaining sources. Purchases no longer fail on the hook check, and that is the accepted cost.
