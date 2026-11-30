@@ -65,7 +65,7 @@ import {
   assertApprovalTx,
   assertTransferTx,
   assertOutputTransfer,
-  describeTransfers,
+  describeRefusal,
   toBaseUnits,
   derivePrimaryType,
   assertOraclePriceWithinDeviation,
@@ -94,7 +94,7 @@ import {
   expectedTransfersPerDay,
 } from "./validation.js";
 import { UNIVERSAL_ROUTERS, CHAINLINK_FEEDS, PERMIT2_ADDRESS } from "./tokens.js";
-import { logger, registerSecret, sanitizeForStorage } from "./logger.js";
+import { logger, registerSecret } from "./logger.js";
 import { buildReport, buildFundsAlert, sendReport, shouldSendReport } from "./report.js";
 import { balanceHealth, averageGasWei, projectedDailyGasWei, fundsAlert, GAS_SAMPLE_RUNS } from "./health.js";
 
@@ -322,13 +322,15 @@ async function runVerifiedFlow(config: Config, settings: Settings, client: Clien
     logs = (await simulate(client, account.address, approval ? [approval, swapResponse.swap] : [swapResponse.swap])) as ReceiptLog[];
     simulatedOut = assertOutputTransfer(logs, { tokenOut: config.tokenOut, recipient, minimumAmount }, UNIVERSAL_ROUTERS);
   } catch (err) {
-    // The failed run stores this error (runs.error), so the route and the
-    // Transfers behind the refusal stay on record (DECISIONS.md #36). Each part
-    // is sanitized and bounded so the refusal itself always fits.
-    const transfers = logs === undefined ? "not simulated" : describeTransfers(logs);
-    const route = quoteResponse.quote.routeString ?? "unknown";
+    // The failed run stores this error (runs.error): the refusal, the route's hooks and
+    // route string, and the Transfers behind it (DECISIONS.md #37). Bounded and sanitized.
     throw new Error(
-      `pre-broadcast simulation failed: ${sanitizeForStorage(errorMessage(err), 380)}; route: ${sanitizeForStorage(route, 150)}; transfers: ${sanitizeForStorage(transfers, 400)}`
+      describeRefusal({
+        error: errorMessage(err),
+        quote: quoteResponse.quote,
+        logs,
+        focus: { tokenOut: config.tokenOut, recipient, intermediaries: UNIVERSAL_ROUTERS },
+      })
     );
   }
 

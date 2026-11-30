@@ -120,6 +120,13 @@ export interface QuoteOutput {
   minimumAmount?: string;
 }
 
+/** One pool of a route: the fields validation reads (OAS V2PoolInRoute, V3PoolInRoute, V4PoolInRoute). */
+export interface RoutePool {
+  type?: string;
+  address?: string;
+  hooks?: string;
+}
+
 export interface ClassicQuoteData {
   input: { amount: string; token: string };
   output: QuoteOutput;
@@ -128,6 +135,7 @@ export interface ClassicQuoteData {
   slippage: number;
   priceImpact?: number;
   txFailureReasons?: unknown[];
+  route?: RoutePool[][];
   routeString?: string;
   quoteId?: string;
   gasFee?: string;

@@ -119,6 +119,27 @@ function simulateV1(params, url) {
 
 const QUOTE_WORDS = { amountIn: "200000000", amountOut: "200000", minimumAmount: "199000" };
 
+// The quote's route, shaped as the API's ClassicQuote.route: a V2 pool and a V4
+// pool in one hop. FAKE_HOOK sets the V4 pool's hooks; unset, it is hookless (the null address).
+const NULL_HOOK = `0x${"00".repeat(20)}`;
+const route = () => [
+  [
+    { type: "v2-pool", address: `0x${"a2".repeat(20)}`, tokenIn: { address: TOKEN_IN, chainId: 137 }, tokenOut: { address: TOKEN_OUT, chainId: 137 } },
+    {
+      type: "v4-pool",
+      address: `0x${"b4".repeat(20)}`,
+      tokenIn: { address: TOKEN_IN, chainId: 137 },
+      tokenOut: { address: TOKEN_OUT, chainId: 137 },
+      sqrtRatioX96: "1",
+      liquidity: "1",
+      tickCurrent: "0",
+      fee: "500",
+      tickSpacing: "10",
+      hooks: process.env.FAKE_HOOK ?? NULL_HOOK,
+    },
+  ],
+];
+
 function quoteBody(request) {
   return {
     requestId: "fake-quote",
@@ -130,6 +151,7 @@ function quoteBody(request) {
       slippage: 0.5,
       priceImpact: 0.01,
       txFailureReasons: [],
+      route: route(),
       routeString: ROUTE,
       quoteId: "fake-quote-id",
       input: { amount: QUOTE_WORDS.amountIn, token: request.tokenIn },
