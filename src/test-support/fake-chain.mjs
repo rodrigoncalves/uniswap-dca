@@ -21,9 +21,10 @@ const TOKEN_OUT = process.env.TOKEN_OUT.toLowerCase();
 const UNIVERSAL_ROUTER = "0xDc264714F68d84CF29BC605589405E78bDBE7C9f";
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
-// Chainlink answers, 8 decimals: BTC 100000 USD, USDT 1 USD, POL 0.5 USD.
+// Chainlink answers, 8 decimals: BTC and WBTC 100000 USD, USDT 1 USD, POL 0.5 USD.
 const FEEDS = {
   "0xc907e116054ad103354f2d350fd2514433d57f6f": 100000n * 10n ** 8n,
+  "0xde31f8bfbd8c84b5360cfacca3539b938dd78ae6": 100000n * 10n ** 8n,
   "0x0a6513e40db6eb1b165753ad52e80663aea50545": 10n ** 8n,
   "0xab594600376ec9fd91f8e885dadf0ce036862de0": 5n * 10n ** 7n,
 };
