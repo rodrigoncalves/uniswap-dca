@@ -15,6 +15,7 @@ import {
   derivePrimaryType,
   computeImpliedPricePerBtc,
   assertOraclePriceWithinDeviation,
+  signedDeviationPct,
   oraclePriceForReporting,
   MAX_PERMIT_TTL_SECONDS,
   MAX_ALLOWANCE_EXPIRATION_SECONDS,
@@ -756,9 +757,19 @@ test("oraclePriceForReporting: keeps fresh prices and omits invalid or stale rea
   }
 });
 
-test("assertOraclePriceWithinDeviation: rejects price deviation above the cap", () => {
-  const input = { ...baseOracleInput(), amountOutBaseUnits: 400000n }; // implied price well below the oracle
-  assertRejects(() => assertOraclePriceWithinDeviation(input), "deviation");
+test("assertOraclePriceWithinDeviation: rejects a quote paying more than the oracle by over the cap", () => {
+  const input = { ...baseOracleInput(), amountOutBaseUnits: 100000n }; // implied ~200000, far above the oracle
+  assertRejects(() => assertOraclePriceWithinDeviation(input), "above the oracle");
+});
+
+test("assertOraclePriceWithinDeviation: accepts a quote paying far less than the oracle (benign side)", () => {
+  const input = { ...baseOracleInput(), amountOutBaseUnits: 400000n }; // implied 50000, ~42% below the oracle
+  assert.doesNotThrow(() => assertOraclePriceWithinDeviation(input));
+});
+
+test("signedDeviationPct: positive when paying more, negative when paying less", () => {
+  assert.ok(Math.abs(signedDeviationPct(102, 100) - 2) < 1e-9);
+  assert.ok(Math.abs(signedDeviationPct(98, 100) + 2) < 1e-9);
 });
 
 test("assertOraclePriceWithinDeviation: rejects stale WBTC/USD feed", () => {

@@ -699,3 +699,15 @@ General lesson: a security-policy value that's "reasonable in your head" (README
 **Decision.** The deviation check compares the quote's implied price with WBTC/USD ÷ USDT/USD (feed `0xDE31…8ae6`, `description()`="WBTC / USD", 8 decimals). The check stays symmetric (a price too good is as suspicious as one too bad), the cap is unchanged, and the staleness/invalid-value checks now apply to the WBTC/USD feed. BTC/USD is still read, only for the stored revenue price.
 
 **Consequence.** A WBTC depeg no longer trips the check by itself; it is followed by the feed. The protection against a mispriced pool is unchanged. `npm run check` lists the new feed.
+
+## #39 — The oracle deviation check only refuses a quote that pays more than the oracle
+
+**Context.** After #38, a run was still refused with `implied=43787.73 ... oracle=44754.81, deviation=2.161% (max 2%)`: the quote was *cheaper* than the oracle, and the check was symmetric (`Math.abs`). The symmetric rationale was a depeg guard, but the wallet already holds a large WBTC position, so refusing to buy more at a discount does not reduce that exposure.
+
+**Decision.** `assertOraclePriceWithinDeviation` refuses only when the implied price exceeds the oracle by more than the cap (`maxOracleDeviationPct`). A cheaper quote is never refused, with no floor. The stored and printed deviation is now signed (positive = paying more, negative = paying less), and `dca.ts` logs a warning when a quote is cheaper than the cap, so a widening WBTC discount stays visible. Staleness and invalid-feed checks are unchanged.
+
+**Why this is safe.** The output token address is pinned, the quote's route and amounts are asserted, and the pre-broadcast simulation proves the minimum output reaches the recipient. A cheap quote therefore cannot cost more than the WBTC price exposure the wallet already carries.
+
+**Reporting.** New rows record the signed WBTC format. Historical deviations stay unsigned because their original direction cannot be recovered from the stored percentage. History labels the BTC oracle price and identifies the WBTC oracle benchmark for new deviations.
+
+**Trade-off.** A broken feed that reads too high now lets a purchase through instead of blocking it. The remaining limits (slippage, price impact, route, simulated minimum output) still apply, and the price is the market's.

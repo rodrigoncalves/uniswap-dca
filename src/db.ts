@@ -36,6 +36,8 @@ export interface Run {
   oracleUsdtUsd: string | null;
   oraclePolUsd: string | null;
   oracleDeviationPct: string | null;
+  /** Null for historical unsigned deviations, whose benchmark may vary. */
+  oracleDeviationFormat: "signed-wbtc" | null;
   gasUsed: string | null;
   gasCostPol: string | null;
   gasCostUsd: string | null;
@@ -51,7 +53,7 @@ export interface Run {
   createdAt?: string;
 }
 
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 13;
 
 const COLUMNS: { camel: keyof Run; snake: string }[] = [
   { camel: "wallet", snake: "wallet" },
@@ -71,6 +73,7 @@ const COLUMNS: { camel: keyof Run; snake: string }[] = [
   { camel: "oracleUsdtUsd", snake: "oracle_usdt_usd" },
   { camel: "oraclePolUsd", snake: "oracle_pol_usd" },
   { camel: "oracleDeviationPct", snake: "oracle_deviation_pct" },
+  { camel: "oracleDeviationFormat", snake: "oracle_deviation_format" },
   { camel: "gasUsed", snake: "gas_used" },
   { camel: "gasCostPol", snake: "gas_cost_pol" },
   { camel: "gasCostUsd", snake: "gas_cost_usd" },
@@ -226,6 +229,15 @@ function migrate(db: DatabaseSync): void {
   if (version < 11 && !(db.prepare("PRAGMA table_info(strategies)").all() as { name: string }[]).some((c) => c.name === "destination")) db.exec("ALTER TABLE strategies ADD COLUMN destination TEXT");
   // v12: WBTC destination snapshotted per share at claim. NULL = the DCA wallet.
   if (version < 12 && !(db.prepare("PRAGMA table_info(run_shares)").all() as { name: string }[]).some((c) => c.name === "destination")) db.exec("ALTER TABLE run_shares ADD COLUMN destination TEXT");
+
+  if (version < 13) {
+    for (const table of ["runs", "manual_runs"]) {
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+      if (!columns.some((column) => column.name === "oracle_deviation_format")) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN oracle_deviation_format TEXT`);
+      }
+    }
+  }
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   db.exec("COMMIT");
   } catch (err) {

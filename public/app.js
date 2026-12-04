@@ -89,6 +89,7 @@
           const usdt = r.amountIn ? (Number(r.amountIn) / 1e6).toFixed(2) : "—";
           const btc = r.amountOut ? (Number(r.amountOut) / 1e8).toFixed(8) : "—";
           const oracle = r.oracleBtcUsd && r.oracleUsdtUsd ? fmtUsd(Number(r.oracleBtcUsd) / Number(r.oracleUsdtUsd)) : "—";
+          const deviationLabel = r.oracleDeviationFormat === "signed-wbtc" ? "vs WBTC oracle" : "unsigned";
           return `<tr>
             <td>${dateLabel(r)}</td>
             <td>${statusLabel(r)}</td>
@@ -96,7 +97,7 @@
             <td>${btc}</td>
             <td>${r.effectivePrice ? fmtUsd(r.effectivePrice) : "—"}</td>
             <td>${oracle}</td>
-            <td>${r.oracleDeviationPct ? escapeText(r.oracleDeviationPct) + "%" : "—"}</td>
+            <td>${r.oracleDeviationPct ? `${escapeText(r.oracleDeviationPct)}% (${deviationLabel})` : "—"}</td>
             <td>${r.gasCostUsd ? fmtUsd(r.gasCostUsd) : "—"}</td>
             <td>${txLink}</td>
           </tr>`;

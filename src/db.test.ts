@@ -49,7 +49,7 @@ test("migrate: concurrent first opens of one file serialize the version check", 
       child.on("error", reject);
     })));
     const db = openDb(path);
-    assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 12);
+    assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 13);
     db.close();
   } finally {
     rmSync(path, { force: true });
@@ -417,7 +417,7 @@ test("migrate v4: a v3 database gains secrets and auth_state without losing runs
   assert.equal(getRun(db, WALLET, "2026-09-20")?.status, "CONFIRMED");
   putSecret(db, "totp_secret", "b");
   assert.equal(claimTotpStep(db, 1), true);
-  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 12);
+  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 13);
   db.close();
   rmSync(path, { force: true });
 });
@@ -723,7 +723,7 @@ test("migrate v5: v4 history becomes strategy #1's (shares at 100%, manual rows)
   assert.deepEqual(shares.map((s) => [s.strategyId, s.amountIn, s.amountOut, s.gasCostUsd]), [[1, "10000000", "11838", "0.0070"]]);
   assert.equal((db.prepare("SELECT strategy_id FROM manual_runs").get() as { strategy_id: number }).strategy_id, 1);
   assert.equal(isPaused(db, "2026-09-24T00:00:00Z"), true, "pause survives the re-key");
-  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 12);
+  assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 13);
   db.close();
   rmSync(path, { force: true });
 });
@@ -784,7 +784,7 @@ test("migrate v5: failure rolls back schema changes and leaves v4 restartable", 
   raw.close();
 
   const recovered = openDb(path);
-  assert.equal((recovered.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 12);
+  assert.equal((recovered.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 13);
   assert.equal(getControl(recovered)?.paused, true);
   recovered.close();
   rmSync(path, { force: true });
@@ -1238,14 +1238,45 @@ test("confirmScheduledRun stores the checksummed destination, so UNIQUE (wallet,
   db.close();
 });
 
-test("migrate: a DB already at v12 without the transfers table gets it", () => {
+test("migrate v13: preserves unsigned deviations and can store signed deviations in both run tables", () => {
+  const path = tempDbPath();
+  try {
+    const old = openDb(path);
+    const date = "2026-09-24";
+    claimDay(old, WALLET, date);
+    updateRun(old, WALLET, date, { oracleDeviationPct: "1.500" });
+    const id = insertManualRun(old, WALLET, date, `${date}T01:00:00Z`, 1);
+    updateManualRun(old, id, { oracleDeviationPct: "0.500" });
+    old.exec(`
+      ALTER TABLE runs DROP COLUMN oracle_deviation_format;
+      ALTER TABLE manual_runs DROP COLUMN oracle_deviation_format;
+      PRAGMA user_version = 12;
+    `);
+    old.close();
+
+    const db = openDb(path);
+    try {
+      const deviations = () => listAllRuns(db).map((r) => [r.oracleDeviationPct, r.oracleDeviationFormat]);
+      assert.deepEqual(deviations(), [["0.500", null], ["1.500", null]]);
+      updateRun(db, WALLET, date, { oracleDeviationPct: "1.000", oracleDeviationFormat: "signed-wbtc" });
+      updateManualRun(db, id, { oracleDeviationPct: "-2.161", oracleDeviationFormat: "signed-wbtc" });
+      assert.deepEqual(deviations(), [["-2.161", "signed-wbtc"], ["1.000", "signed-wbtc"]]);
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(path, { force: true });
+  }
+});
+
+test("migrate: a DB at v12 without the transfers table gets it", () => {
   const path = tempDbPath();
   try {
     const first = openDb(path);
-    first.exec("DROP TABLE transfers"); // as left by the first v12 commit (run_shares.destination only)
+    first.exec("DROP TABLE transfers; PRAGMA user_version = 12"); // as left by the first v12 commit (run_shares.destination only)
     first.close();
     const again = openDb(path);
-    assert.equal((again.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 12);
+    assert.equal((again.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 13);
     assert.deepEqual(listTransfers(again, { wallet: WALLET }), []);
     again.close();
   } finally {

@@ -771,6 +771,21 @@ export interface OracleCheckInput extends ImpliedPriceInput {
   nowSeconds: number;
 }
 
+/**
+ * Signed deviation of the quote from the oracle, in percent: positive = the
+ * quote pays MORE USDT per WBTC than the oracle, negative = less.
+ */
+export function signedDeviationPct(impliedPrice: number, oraclePrice: number): number {
+  return ((impliedPrice - oraclePrice) / oraclePrice) * 100;
+}
+
+/**
+ * One-sided: only a quote that pays MORE than the oracle is refused. Paying
+ * less is the benign direction -- the output token address is pinned and the
+ * simulation proves the minimum amount reaches the recipient, so a cheap
+ * quote cannot cost more than the WBTC exposure the wallet already carries
+ * (DECISIONS.md #39). The caller logs a cheap quote beyond the cap.
+ */
 export function assertOraclePriceWithinDeviation(input: OracleCheckInput): void {
   const problems: string[] = [];
 
@@ -797,11 +812,11 @@ export function assertOraclePriceWithinDeviation(input: OracleCheckInput): void 
   // bridged-WBTC discount to BTC doesn't eat the cap) -- using the USDT feed
   // instead of assuming USDT0 = $1 absorbs a depeg without loosening the tolerance.
   const oraclePrice = input.wbtcUsd / input.usdtUsd;
-  const deviationPct = (Math.abs(impliedPrice - oraclePrice) / oraclePrice) * 100;
+  const deviationPct = signedDeviationPct(impliedPrice, oraclePrice);
 
   if (deviationPct > input.maxDeviationPct) {
     fail([
-      `price deviation above the cap: implied=${impliedPrice.toFixed(2)} USDT/BTC, oracle=${oraclePrice.toFixed(2)} USDT/BTC, deviation=${deviationPct.toFixed(3)}% (max ${input.maxDeviationPct}%)`,
+      `price above the oracle by more than the cap: implied=${impliedPrice.toFixed(2)} USDT/BTC, oracle=${oraclePrice.toFixed(2)} USDT/BTC, deviation=${deviationPct.toFixed(3)}% (max ${input.maxDeviationPct}%)`,
     ]);
   }
 }

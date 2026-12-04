@@ -86,10 +86,15 @@ export function buildReport(run: Run, shares: { label: string; amountIn: string;
   let subject: string, text: string, badge: { label: string; color: string; bg: string }, headline: string;
   let details: [string, string][] = [];
   if (run.status === "CONFIRMED") {
+    const deviationLabel = run.oracleDeviationFormat === "signed-wbtc"
+      ? "Worst-case quote vs WBTC oracle"
+      : "Quote deviation (unsigned)";
+    const deviation = run.oracleDeviationPct === null ? "—" : `${run.oracleDeviationPct}%`;
     subject = `DCA ${day(run.date)}: bought ${btc(run.amountOut)} BTC for ${usdt(run.amountIn)} USDT0`;
     text = [
       `Bought ${btc(run.amountOut)} BTC for ${usdt(run.amountIn)} USDT0.`,
-      `Price: ${price(Number(run.effectivePrice))} USDT0/BTC (vs Chainlink: ${run.oracleDeviationPct}%)`,
+      `Price: ${price(Number(run.effectivePrice))} USDT0/BTC`,
+      `${deviationLabel}: ${deviation}`,
       `Gas: $${run.gasCostUsd}`,
       `Tx: ${txUrl}`,
       shareText,
@@ -102,7 +107,7 @@ export function buildReport(run: Run, shares: { label: string; amountIn: string;
       <div style="font-size:15px;color:#6b7280;margin-top:4px">for ${usdt(run.amountIn)} USDT0</div>`;
     details = [
       ["Price", `${price(Number(run.effectivePrice))} USDT0/BTC`],
-      ["vs Chainlink", `${run.oracleDeviationPct}%`],
+      [deviationLabel, escapeHtml(deviation)],
       ["Gas", `$${run.gasCostUsd}`],
     ];
   } else if (run.status === "PAUSED") {
