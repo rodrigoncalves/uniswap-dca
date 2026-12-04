@@ -732,10 +732,10 @@ function baseOracleInput() {
     amountOutBaseUnits: 232405n,
     decimalsIn: 6,
     decimalsOut: 8,
-    btcUsd: 86022.315,
+    wbtcUsd: 86022.315,
     usdtUsd: 1.00013,
     maxDeviationPct: 2.0,
-    btcUsdUpdatedAt: NOW - 30,
+    wbtcUsdUpdatedAt: NOW - 30,
     usdtUsdUpdatedAt: NOW - 30,
     maxOracleAgeSeconds: MAX_ORACLE_AGE_SECONDS,
     nowSeconds: NOW,
@@ -751,8 +751,8 @@ test("assertOraclePriceWithinDeviation: rejects price deviation above the cap", 
   assertRejects(() => assertOraclePriceWithinDeviation(input), "deviation");
 });
 
-test("assertOraclePriceWithinDeviation: rejects stale BTC/USD feed", () => {
-  const input = { ...baseOracleInput(), btcUsdUpdatedAt: NOW - MAX_ORACLE_AGE_SECONDS - 100 };
+test("assertOraclePriceWithinDeviation: rejects stale WBTC/USD feed", () => {
+  const input = { ...baseOracleInput(), wbtcUsdUpdatedAt: NOW - MAX_ORACLE_AGE_SECONDS - 100 };
   assertRejects(() => assertOraclePriceWithinDeviation(input), "stale");
 });
 
@@ -777,9 +777,9 @@ test("assertPermit: rejects non-numeric amount without crashing raw", () => {
   assertRejects(() => assertPermit(permit, basePermitExpectation()), "amount");
 });
 
-test("assertOraclePriceWithinDeviation: rejects btcUsd <= 0 (anomalous feed print)", () => {
-  const input = { ...baseOracleInput(), btcUsd: 0 };
-  assertRejects(() => assertOraclePriceWithinDeviation(input), "btcUsd");
+test("assertOraclePriceWithinDeviation: rejects wbtcUsd <= 0 (anomalous feed print)", () => {
+  const input = { ...baseOracleInput(), wbtcUsd: 0 };
+  assertRejects(() => assertOraclePriceWithinDeviation(input), "wbtcUsd");
 });
 
 test("assertOraclePriceWithinDeviation: rejects usdtUsd <= 0 (anomalous feed print)", () => {

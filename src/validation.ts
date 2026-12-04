@@ -725,7 +725,7 @@ export function derivePrimaryType(types: Record<string, { name: string; type: st
 
 /**
  * MAX_ORACLE_AGE_SECONDS: 24h -- matches the typical heartbeat of the
- * Chainlink feeds used here (BTC/USD, USDT/USD, POL/USD on Polygon). A feed
+ * Chainlink feeds used here (WBTC/USD, USDT/USD, POL/USD on Polygon). A feed
  * older than that signals a problem with the feed or the RPC, not a calm
  * market.
  */
@@ -756,10 +756,10 @@ export function computeImpliedPricePerBtc(input: ImpliedPriceInput): number {
 }
 
 export interface OracleCheckInput extends ImpliedPriceInput {
-  btcUsd: number;
+  wbtcUsd: number;
   usdtUsd: number;
   maxDeviationPct: number;
-  btcUsdUpdatedAt: number;
+  wbtcUsdUpdatedAt: number;
   usdtUsdUpdatedAt: number;
   maxOracleAgeSeconds: number;
   nowSeconds: number;
@@ -771,13 +771,13 @@ export function assertOraclePriceWithinDeviation(input: OracleCheckInput): void 
   // Anomalous feed print (has really happened in known Chainlink
   // incidents) -- without this, a price <= 0 becomes Infinity/NaN in the
   // deviation math below instead of being rejected with a clear message.
-  if (input.btcUsd <= 0) problems.push(`btcUsd: invalid feed value (${input.btcUsd})`);
+  if (input.wbtcUsd <= 0) problems.push(`wbtcUsd: invalid feed value (${input.wbtcUsd})`);
   if (input.usdtUsd <= 0) problems.push(`usdtUsd: invalid feed value (${input.usdtUsd})`);
   if (problems.length > 0) fail(problems);
 
-  const btcAge = input.nowSeconds - input.btcUsdUpdatedAt;
-  if (btcAge > input.maxOracleAgeSeconds) {
-    problems.push(`BTC/USD feed stale: ${btcAge}s since last update (max ${input.maxOracleAgeSeconds}s)`);
+  const wbtcAge = input.nowSeconds - input.wbtcUsdUpdatedAt;
+  if (wbtcAge > input.maxOracleAgeSeconds) {
+    problems.push(`WBTC/USD feed stale: ${wbtcAge}s since last update (max ${input.maxOracleAgeSeconds}s)`);
   }
   const usdtAge = input.nowSeconds - input.usdtUsdUpdatedAt;
   if (usdtAge > input.maxOracleAgeSeconds) {
@@ -787,9 +787,10 @@ export function assertOraclePriceWithinDeviation(input: OracleCheckInput): void 
   if (problems.length > 0) fail(problems);
 
   const impliedPrice = computeImpliedPricePerBtc(input);
-  // BTC/USD divided by USDT/USD gives USDT per BTC -- using the USDT feed
+  // WBTC/USD divided by USDT/USD gives USDT per WBTC (the token bought, so the
+  // bridged-WBTC discount to BTC doesn't eat the cap) -- using the USDT feed
   // instead of assuming USDT0 = $1 absorbs a depeg without loosening the tolerance.
-  const oraclePrice = input.btcUsd / input.usdtUsd;
+  const oraclePrice = input.wbtcUsd / input.usdtUsd;
   const deviationPct = (Math.abs(impliedPrice - oraclePrice) / oraclePrice) * 100;
 
   if (deviationPct > input.maxDeviationPct) {

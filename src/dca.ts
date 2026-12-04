@@ -240,8 +240,9 @@ async function runVerifiedFlow(config: Config, settings: Settings, client: Clien
     }
   );
 
-  const [btcUsd, usdtUsd, polUsd] = await Promise.all([
+  const [btcUsd, wbtcUsd, usdtUsd, polUsd] = await Promise.all([
     getChainlinkPrice(client, CHAINLINK_FEEDS.btcUsd),
+    getChainlinkPrice(client, CHAINLINK_FEEDS.wbtcUsd),
     getChainlinkPrice(client, CHAINLINK_FEEDS.usdtUsd),
     getChainlinkPrice(client, CHAINLINK_FEEDS.polUsd),
   ]);
@@ -256,7 +257,7 @@ async function runVerifiedFlow(config: Config, settings: Settings, client: Clien
     decimalsIn: tokenInMeta.decimals,
     decimalsOut: tokenOutMeta.decimals,
   });
-  const oraclePrice = btcUsd.price / usdtUsd.price;
+  const oraclePrice = wbtcUsd.price / usdtUsd.price;
   const deviationPct = (Math.abs(impliedPrice - oraclePrice) / oraclePrice) * 100;
 
   assertOraclePriceWithinDeviation({
@@ -264,10 +265,10 @@ async function runVerifiedFlow(config: Config, settings: Settings, client: Clien
     amountOutBaseUnits: minimumAmount,
     decimalsIn: tokenInMeta.decimals,
     decimalsOut: tokenOutMeta.decimals,
-    btcUsd: btcUsd.price,
+    wbtcUsd: wbtcUsd.price,
     usdtUsd: usdtUsd.price,
     maxDeviationPct: settings.maxOracleDeviationPct,
-    btcUsdUpdatedAt: btcUsd.updatedAt,
+    wbtcUsdUpdatedAt: wbtcUsd.updatedAt,
     usdtUsdUpdatedAt: usdtUsd.updatedAt,
     maxOracleAgeSeconds: MAX_ORACLE_AGE_SECONDS,
     nowSeconds: now,
@@ -350,6 +351,7 @@ async function runVerifiedFlow(config: Config, settings: Settings, client: Clien
     oraclePrice,
     deviationPct,
     btcUsd,
+    wbtcUsd,
     usdtUsd,
     polUsd,
     tokenInMeta,
