@@ -71,6 +71,7 @@ import {
   assertOraclePriceWithinDeviation,
   oraclePriceForReporting,
   computeImpliedPricePerBtc,
+  signedDeviationPct,
   needsApproval,
   approvalCapFor,
   splitShares,
@@ -259,7 +260,7 @@ async function runVerifiedFlow(config: Config, settings: Settings, client: Clien
     decimalsOut: tokenOutMeta.decimals,
   });
   const oraclePrice = wbtcUsd.price / usdtUsd.price;
-  const deviationPct = (Math.abs(impliedPrice - oraclePrice) / oraclePrice) * 100;
+  const deviationPct = signedDeviationPct(impliedPrice, oraclePrice);
 
   assertOraclePriceWithinDeviation({
     amountInBaseUnits: dcaAmountBaseUnits,
@@ -274,6 +275,13 @@ async function runVerifiedFlow(config: Config, settings: Settings, client: Clien
     maxOracleAgeSeconds: MAX_ORACLE_AGE_SECONDS,
     nowSeconds: now,
   });
+
+  if (deviationPct < -settings.maxOracleDeviationPct) {
+    logger.warn(`quote is ${(-deviationPct).toFixed(3)}% below the oracle (cheaper -- allowed; WBTC may be trading at a wider discount)`, {
+      implied: impliedPrice.toFixed(2),
+      oracle: oraclePrice.toFixed(2),
+    });
+  }
 
   let signature: `0x${string}` | undefined;
   if (quoteResponse.permitData) {
