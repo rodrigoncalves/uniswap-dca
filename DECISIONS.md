@@ -708,4 +708,6 @@ General lesson: a security-policy value that's "reasonable in your head" (README
 
 **Why this is safe.** The output token address is pinned, the quote's route and amounts are asserted, and the pre-broadcast simulation proves the minimum output reaches the recipient. A cheap quote therefore cannot cost more than the WBTC price exposure the wallet already carries.
 
+**Reporting.** New rows record the signed WBTC format. Historical deviations stay unsigned because their original direction cannot be recovered from the stored percentage. History labels the BTC oracle price and identifies the WBTC oracle benchmark for new deviations.
+
 **Trade-off.** A broken feed that reads too high now lets a purchase through instead of blocking it. The remaining limits (slippage, price impact, route, simulated minimum output) still apply, and the price is the market's.

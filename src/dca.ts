@@ -936,6 +936,7 @@ async function execute(
       oracleUsdtUsd: r.usdtUsd.price.toString(),
       oraclePolUsd: r.polUsd.price.toString(),
       oracleDeviationPct: r.deviationPct.toFixed(3),
+      oracleDeviationFormat: "signed-wbtc",
       routing: r.quoteResponse.routing,
       routeString: r.quoteResponse.quote.routeString ?? null,
       requestId: r.quoteResponse.requestId,

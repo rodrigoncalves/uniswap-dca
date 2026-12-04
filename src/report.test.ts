@@ -9,6 +9,7 @@ function run(overrides: Partial<Run>): Run {
     txHash: "0x" + "ab".repeat(32), blockNumber: "1", confirmedAt: "2026-09-24T00:00:12.000Z",
     amountIn: "10000000", amountOut: "11838", recipient: null, effectivePrice: "84473.73", minimumAmount: "11779",
     priceImpactPct: "0.07", oracleBtcUsd: "84400", oracleUsdtUsd: "1", oraclePolUsd: "0.1", oracleDeviationPct: "0.450",
+    oracleDeviationFormat: null,
     gasUsed: "211000", gasCostPol: "0.07", gasCostUsd: "0.0070", routing: "CLASSIC", routeString: null,
     requestId: null, quoteId: null, error: null, deadline: null,
     ...overrides,
@@ -55,10 +56,18 @@ test("buildReport CONFIRMED: amounts in the subject, price, deviation, gas, tx l
   const { subject, text } = buildReport(r, [], [r]);
   assert.equal(subject, "DCA 24/09/2026: bought 0.00011838 BTC for 10.00 USDT0");
   assert.match(text, /Price: 84,473\.73 USDT0\/BTC/);
-  assert.match(text, /vs Chainlink: 0\.450%/);
+  assert.match(text, /Quote deviation \(unsigned\): 0\.450%/);
   assert.match(text, /Gas: \$0\.0070/);
   assert.match(text, new RegExp(`https://polygonscan.com/tx/${r.txHash}`));
   assert.match(text, /Total: 10\.00 USDT0 -> 0\.00011838 BTC/);
+});
+
+test("buildReport CONFIRMED: identifies the benchmark for signed deviations", () => {
+  const r = run({ oracleDeviationPct: "-2.161", oracleDeviationFormat: "signed-wbtc" });
+  const { text, html } = buildReport(r, [], [r]);
+  assert.match(text, /Worst-case quote vs WBTC oracle: -2\.161%/);
+  assert.match(html, /Worst-case quote vs WBTC oracle/);
+  assert.match(html, /-2\.161%/);
 });
 
 test("buildReport FAILED: says so in the subject and carries the error", () => {
