@@ -39,6 +39,17 @@ test("summarize: revenue = BTC held at latest oracle price minus invested, in US
   assert.equal(none.pnlPct, null);
 });
 
+test("summarize: reports no market price or revenue for missing or invalid stored prices", () => {
+  for (const price of [null, "0", "-1", "NaN", "Infinity"]) {
+    for (const overrides of [{ oracleBtcUsd: price }, { oracleUsdtUsd: price }]) {
+      const summary = summarize([run(overrides), run({ date: "2026-09-23" })]);
+      assert.equal(summary.latestMarketPrice, null);
+      assert.equal(summary.pnlUsdt, null);
+      assert.equal(summary.pnlPct, null);
+    }
+  }
+});
+
 test("buildReport CONFIRMED: amounts in the subject, price, deviation, gas, tx link and running totals in the body", () => {
   const r = run({});
   const { subject, text } = buildReport(r, [], [r]);

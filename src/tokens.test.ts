@@ -28,6 +28,7 @@ test("UNIVERSAL_ROUTERS has exactly the three verified addresses (2.0, 2.1.1, 2.
 
 test("CHAINLINK_FEEDS matches the verified values", () => {
   assert.equal(CHAINLINK_FEEDS.btcUsd, getAddress("0xc907E116054Ad103354f2D350FD2514433D57F6f"));
+  assert.equal(CHAINLINK_FEEDS.wbtcUsd, getAddress("0xDE31F8bFBD8c84b5360CFACCa3539B938dd78ae6"));
   assert.equal(CHAINLINK_FEEDS.usdtUsd, getAddress("0x0A6513e40db6EB1b165753AD52E80663aeA50545"));
   assert.equal(CHAINLINK_FEEDS.polUsd, getAddress("0xAB594600376Ec9fD91F8e885dADF0CE036862dE0"));
 });

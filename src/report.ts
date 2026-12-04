@@ -24,8 +24,11 @@ export function summarize(runs: Run[]) {
   const totalInvestedUsdt = Number(totalInvestedUnits) / 10 ** DECIMALS_IN;
   const totalBtc = Number(totalUnits(confirmed.map((r) => r.amountOut))) / 10 ** DECIMALS_OUT;
   const latest = confirmed[0];
-  const latestMarketPrice =
-    latest?.oracleBtcUsd && latest?.oracleUsdtUsd ? Number(latest.oracleBtcUsd) / Number(latest.oracleUsdtUsd) : null;
+  const btcUsd = Number(latest?.oracleBtcUsd);
+  const usdtUsd = Number(latest?.oracleUsdtUsd);
+  const latestMarketPrice = Number.isFinite(btcUsd) && btcUsd > 0 && Number.isFinite(usdtUsd) && usdtUsd > 0
+    ? btcUsd / usdtUsd
+    : null;
   // Unrealised result: BTC held valued at the latest oracle price vs what was paid.
   const pnlUsdt = latestMarketPrice !== null && totalInvestedUsdt > 0 ? totalBtc * latestMarketPrice - totalInvestedUsdt : null;
   return {

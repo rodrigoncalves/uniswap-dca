@@ -74,14 +74,16 @@ async function main(): Promise<void> {
   console.log(`Allowance -> Permit2: ${(Number(allowance) / 10 ** tokenInMeta.decimals).toFixed(tokenInMeta.decimals)}`);
 
   console.log("\n=== Chainlink feeds ===");
-  const [btcUsd, usdtUsd, polUsd] = await Promise.all([
+  const [btcUsd, wbtcUsd, usdtUsd, polUsd] = await Promise.all([
     getChainlinkPrice(client, CHAINLINK_FEEDS.btcUsd),
+    getChainlinkPrice(client, CHAINLINK_FEEDS.wbtcUsd),
     getChainlinkPrice(client, CHAINLINK_FEEDS.usdtUsd),
     getChainlinkPrice(client, CHAINLINK_FEEDS.polUsd),
   ]);
   const now = Math.floor(Date.now() / 1000);
   for (const [label, feed] of [
     ["BTC/USD", btcUsd],
+    ["WBTC/USD", wbtcUsd],
     ["USDT/USD", usdtUsd],
     ["POL/USD", polUsd],
   ] as const) {

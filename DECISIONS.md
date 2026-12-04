@@ -219,6 +219,7 @@ The Chainlink check still does **not** protect against a hostile RPC, because th
 | Universal Router | `0x1095692a6237d83c6a72f3f5efedb9a670c49223` | `eth_getCode`: 19499 bytes |
 | Universal Router 2.1.1 | `0x8b844f885672f333bc0042cb669255f93a4c1e6b` | `eth_getCode`: 24546 bytes |
 | Chainlink BTC/USD | `0xc907E116054Ad103354f2D350FD2514433D57F6f` | `description()`="BTC / USD", `decimals()`=8, `latestRoundData()`=85460.60, age -1s |
+| Chainlink WBTC/USD | `0xDE31F8bFBD8c84b5360CFACCa3539B938dd78ae6` | `description()`="WBTC / USD", `decimals()`=8 (verified 2026-12-04) |
 | Chainlink USDT/USD | `0x0A6513e40db6EB1b165753AD52E80663aeA50545` | `description()`="USDT / USD", `decimals()`=8, `latestRoundData()`=0.9997, age 4s |
 | Chainlink POL/USD | `0xAB594600376Ec9fD91F8e885dADF0CE036862dE0` | `description()`="MATIC / USD" (legacy name, correct address), `decimals()`=8, `latestRoundData()`=0.10934, age 29s |
 
@@ -690,3 +691,11 @@ General lesson: a security-policy value that's "reasonable in your head" (README
 - The route check reads the route the API reports. It is not bound to the calldata that gets signed: `assertSwapTx` decodes only the deadline, and the route steps (`swapSteps`) and route graph (`routeGraph`) of the quote response are not inspected. The pre-broadcast simulation remains the backstop, and it only ensures the minimum output reaches the recipient.
 
 **Trade-off.** A purchase can be refused for a route the schema would accept: one with no `route`, a pool with no `type`, or a zero hook written without the `0x` prefix. The bot refuses rather than guesses, and that is the accepted cost.
+
+## #38 — Oracle deviation is measured against WBTC/USD, not BTC/USD
+
+**Context.** On 2026-12-04 a run was refused with `deviation=6.036% (max 2%)`. The bridged WBTC on Polygon trades about 2% under BTC (Chainlink WBTC/USD 44030 vs BTC/USD 44875; CoinGecko agrees at ~0.98), so comparing the quote with BTC/USD spent most of the 2% cap on a structural discount and left almost no room for real swap deviation.
+
+**Decision.** The deviation check compares the quote's implied price with WBTC/USD ÷ USDT/USD (feed `0xDE31…8ae6`, `description()`="WBTC / USD", 8 decimals). The check stays symmetric (a price too good is as suspicious as one too bad), the cap is unchanged, and the staleness/invalid-value checks now apply to the WBTC/USD feed. BTC/USD is still read, only for the stored revenue price.
+
+**Consequence.** A WBTC depeg no longer trips the check by itself; it is followed by the feed. The protection against a mispriced pool is unchanged. `npm run check` lists the new feed.

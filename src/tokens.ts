@@ -38,8 +38,11 @@ export function isAllowedRouter(address: string): boolean {
 
 /**
  * Chainlink feeds on Polygon. The quote's implied price (input/output) is
- * compared against BTC/USD ÷ USDT/USD -- using the USDT feed instead of
- * assuming USDT0 = $1 absorbs a depeg without loosening the tolerance.
+ * compared against WBTC/USD ÷ USDT/USD -- the token actually bought, not BTC:
+ * the bridged WBTC trades a few percent under BTC, and measuring against
+ * BTC/USD would spend the deviation cap on that structural discount. Using
+ * the USDT feed instead of assuming USDT0 = $1 absorbs a depeg without
+ * loosening the tolerance. BTC/USD is still read for the revenue figure.
  *
  * Note: the POL feed still reports description()="MATIC / USD" (the
  * token's legacy name before the rebrand); the address and price are
@@ -47,6 +50,7 @@ export function isAllowedRouter(address: string): boolean {
  */
 export const CHAINLINK_FEEDS = {
   btcUsd: getAddress("0xc907E116054Ad103354f2D350FD2514433D57F6f"),
+  wbtcUsd: getAddress("0xDE31F8bFBD8c84b5360CFACCa3539B938dd78ae6"),
   usdtUsd: getAddress("0x0A6513e40db6EB1b165753AD52E80663aeA50545"),
   polUsd: getAddress("0xAB594600376Ec9fD91F8e885dADF0CE036862dE0"),
 } as const;
