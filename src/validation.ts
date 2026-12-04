@@ -731,6 +731,12 @@ export function derivePrimaryType(types: Record<string, { name: string; type: st
  */
 export const MAX_ORACLE_AGE_SECONDS = 86_400;
 
+export function oraclePriceForReporting(price: number, updatedAt: number, nowSeconds: number): number | null {
+  if (!Number.isFinite(price) || price <= 0) return null;
+  if (!Number.isFinite(updatedAt) || updatedAt <= 0 || nowSeconds - updatedAt > MAX_ORACLE_AGE_SECONDS) return null;
+  return price;
+}
+
 export interface ImpliedPriceInput {
   amountInBaseUnits: bigint;
   amountOutBaseUnits: bigint;

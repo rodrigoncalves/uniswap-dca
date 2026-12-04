@@ -15,6 +15,7 @@ import {
   derivePrimaryType,
   computeImpliedPricePerBtc,
   assertOraclePriceWithinDeviation,
+  oraclePriceForReporting,
   MAX_PERMIT_TTL_SECONDS,
   MAX_ALLOWANCE_EXPIRATION_SECONDS,
   MAX_GAS_LIMIT,
@@ -744,6 +745,15 @@ function baseOracleInput() {
 
 test("assertOraclePriceWithinDeviation: accepts price within tolerance", () => {
   assert.doesNotThrow(() => assertOraclePriceWithinDeviation(baseOracleInput()));
+});
+
+test("oraclePriceForReporting: keeps fresh prices and omits invalid or stale readings", () => {
+  assert.equal(oraclePriceForReporting(44_000, NOW - MAX_ORACLE_AGE_SECONDS, NOW), 44_000);
+  assert.equal(oraclePriceForReporting(44_000, NOW - MAX_ORACLE_AGE_SECONDS - 1, NOW), null);
+  assert.equal(oraclePriceForReporting(44_000, 0, NOW), null);
+  for (const price of [0, -1, NaN, Infinity]) {
+    assert.equal(oraclePriceForReporting(price, NOW, NOW), null);
+  }
 });
 
 test("assertOraclePriceWithinDeviation: rejects price deviation above the cap", () => {
