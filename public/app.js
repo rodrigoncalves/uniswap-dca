@@ -75,10 +75,21 @@
       return run.manualId ? `${escapeText(fmtDate(run.date))} <span class="tag">manual</span>` : escapeText(fmtDate(run.date));
     }
 
-    function renderRows(runs) {
+    // "Hide failed" chip: client-side only, the choice is remembered in this browser
+    const hideFailed = document.getElementById("hide-failed");
+    try { hideFailed.checked = localStorage.getItem("hideFailed") === "1"; } catch {}
+    let allRuns = [];
+    hideFailed.addEventListener("change", () => {
+      try { localStorage.setItem("hideFailed", hideFailed.checked ? "1" : "0"); } catch {}
+      renderRows(allRuns);
+    });
+
+    function renderRows(all) {
+      allRuns = all;
+      const runs = hideFailed.checked ? all.filter((r) => r.status !== "FAILED") : all;
       const tbody = document.getElementById("rows");
       if (runs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="empty">no records yet</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" class="empty">${allRuns.length ? "no records to show" : "no records yet"}</td></tr>`;
         return;
       }
       tbody.innerHTML = runs
