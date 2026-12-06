@@ -75,10 +75,32 @@
       return run.manualId ? `${escapeText(fmtDate(run.date))} <span class="tag">manual</span>` : escapeText(fmtDate(run.date));
     }
 
-    function renderRows(runs) {
+    // "Hide failed" chip: client-side only, the choice is remembered in this browser
+    const hideFailed = document.getElementById("hide-failed");
+    try { hideFailed.checked = localStorage.getItem("hideFailed") === "1"; } catch {}
+    let allRuns = [];
+    hideFailed.addEventListener("change", () => {
+      try { localStorage.setItem("hideFailed", hideFailed.checked ? "1" : "0"); } catch {}
+      renderRows(allRuns);
+    });
+
+    // per-purchase revenue: BTC bought valued at the latest price (same one as the Revenue tile) minus what it cost
+    let latestPrice = null;
+    function runRevenue(r) {
+      if (r.status !== "CONFIRMED" || !latestPrice || !r.amountIn || !r.amountOut) return "—";
+      const cost = Number(r.amountIn) / 1e6;
+      const pnl = (Number(r.amountOut) / 1e8) * latestPrice - cost;
+      const sign = pnl >= 0 ? "+" : "−";
+      const cls = Math.round(pnl * 100) > 0 ? "pos" : Math.round(pnl * 100) < 0 ? "neg" : "";
+      return `<span class="${cls}">${sign}${fmtUsd(Math.abs(pnl))}<br><small>${sign}${Math.abs((pnl / cost) * 100).toFixed(2)}%</small></span>`;
+    }
+
+    function renderRows(all) {
+      allRuns = all;
+      const runs = hideFailed.checked ? all.filter((r) => r.status !== "FAILED") : all;
       const tbody = document.getElementById("rows");
       if (runs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="empty">no records yet</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="empty">${allRuns.length ? "no records to show" : "no records yet"}</td></tr>`;
         return;
       }
       tbody.innerHTML = runs
@@ -88,17 +110,13 @@
             : "—";
           const usdt = r.amountIn ? (Number(r.amountIn) / 1e6).toFixed(2) : "—";
           const btc = r.amountOut ? (Number(r.amountOut) / 1e8).toFixed(8) : "—";
-          const oracle = r.oracleBtcUsd && r.oracleUsdtUsd ? fmtUsd(Number(r.oracleBtcUsd) / Number(r.oracleUsdtUsd)) : "—";
-          const deviationLabel = r.oracleDeviationFormat === "signed-wbtc" ? "vs WBTC oracle" : "unsigned";
           return `<tr>
             <td>${dateLabel(r)}</td>
             <td>${statusLabel(r)}</td>
             <td>${usdt}</td>
             <td>${btc}</td>
             <td>${r.effectivePrice ? fmtUsd(r.effectivePrice) : "—"}</td>
-            <td>${oracle}</td>
-            <td>${r.oracleDeviationPct ? `${escapeText(r.oracleDeviationPct)}% (${deviationLabel})` : "—"}</td>
-            <td>${r.gasCostUsd ? fmtUsd(r.gasCostUsd) : "—"}</td>
+            <td>${runRevenue(r)}</td>
             <td>${txLink}</td>
           </tr>`;
         })
@@ -274,6 +292,7 @@
       if (!res.ok) throw new Error(`Could not load history (${res.status})`);
       const data = await res.json();
       renderTiles(data.tiles);
+      latestPrice = data.tiles.latestMarketPrice;
       renderBanner(data.control);
       renderTransfers(data.transfers);
       renderRows(data.runs);
