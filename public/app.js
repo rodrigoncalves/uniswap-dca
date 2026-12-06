@@ -92,7 +92,7 @@
       const pnl = (Number(r.amountOut) / 1e8) * latestPrice - cost;
       const sign = pnl >= 0 ? "+" : "−";
       const cls = Math.round(pnl * 100) > 0 ? "pos" : Math.round(pnl * 100) < 0 ? "neg" : "";
-      return `<span class="${cls}">${sign}${fmtUsd(Math.abs(pnl))} (${sign}${Math.abs((pnl / cost) * 100).toFixed(2)}%)</span>`;
+      return `<span class="${cls}">${sign}${fmtUsd(Math.abs(pnl))}<br><small>${sign}${Math.abs((pnl / cost) * 100).toFixed(2)}%</small></span>`;
     }
 
     function renderRows(all) {
