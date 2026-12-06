@@ -84,12 +84,23 @@
       renderRows(allRuns);
     });
 
+    // per-purchase revenue: BTC bought valued at the latest price (same one as the Revenue tile) minus what it cost
+    let latestPrice = null;
+    function runRevenue(r) {
+      if (r.status !== "CONFIRMED" || !latestPrice || !r.amountIn || !r.amountOut) return "—";
+      const cost = Number(r.amountIn) / 1e6;
+      const pnl = (Number(r.amountOut) / 1e8) * latestPrice - cost;
+      const sign = pnl >= 0 ? "+" : "−";
+      const cls = Math.round(pnl * 100) > 0 ? "pos" : Math.round(pnl * 100) < 0 ? "neg" : "";
+      return `<span class="${cls}">${sign}${fmtUsd(Math.abs(pnl))} (${sign}${Math.abs((pnl / cost) * 100).toFixed(2)}%)</span>`;
+    }
+
     function renderRows(all) {
       allRuns = all;
       const runs = hideFailed.checked ? all.filter((r) => r.status !== "FAILED") : all;
       const tbody = document.getElementById("rows");
       if (runs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="empty">${allRuns.length ? "no records to show" : "no records yet"}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="10" class="empty">${allRuns.length ? "no records to show" : "no records yet"}</td></tr>`;
         return;
       }
       tbody.innerHTML = runs
@@ -109,6 +120,7 @@
             <td>${r.effectivePrice ? fmtUsd(r.effectivePrice) : "—"}</td>
             <td>${oracle}</td>
             <td>${r.oracleDeviationPct ? `${escapeText(r.oracleDeviationPct)}% (${deviationLabel})` : "—"}</td>
+            <td>${runRevenue(r)}</td>
             <td>${r.gasCostUsd ? fmtUsd(r.gasCostUsd) : "—"}</td>
             <td>${txLink}</td>
           </tr>`;
@@ -285,6 +297,7 @@
       if (!res.ok) throw new Error(`Could not load history (${res.status})`);
       const data = await res.json();
       renderTiles(data.tiles);
+      latestPrice = data.tiles.latestMarketPrice;
       renderBanner(data.control);
       renderTransfers(data.transfers);
       renderRows(data.runs);
