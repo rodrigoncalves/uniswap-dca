@@ -100,7 +100,7 @@
       const runs = hideFailed.checked ? all.filter((r) => r.status !== "FAILED") : all;
       const tbody = document.getElementById("rows");
       if (runs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="10" class="empty">${allRuns.length ? "no records to show" : "no records yet"}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="empty">${allRuns.length ? "no records to show" : "no records yet"}</td></tr>`;
         return;
       }
       tbody.innerHTML = runs
@@ -110,18 +110,13 @@
             : "—";
           const usdt = r.amountIn ? (Number(r.amountIn) / 1e6).toFixed(2) : "—";
           const btc = r.amountOut ? (Number(r.amountOut) / 1e8).toFixed(8) : "—";
-          const oracle = r.oracleBtcUsd && r.oracleUsdtUsd ? fmtUsd(Number(r.oracleBtcUsd) / Number(r.oracleUsdtUsd)) : "—";
-          const deviationLabel = r.oracleDeviationFormat === "signed-wbtc" ? "vs WBTC oracle" : "unsigned";
           return `<tr>
             <td>${dateLabel(r)}</td>
             <td>${statusLabel(r)}</td>
             <td>${usdt}</td>
             <td>${btc}</td>
             <td>${r.effectivePrice ? fmtUsd(r.effectivePrice) : "—"}</td>
-            <td>${oracle}</td>
-            <td>${r.oracleDeviationPct ? `${escapeText(r.oracleDeviationPct)}% (${deviationLabel})` : "—"}</td>
             <td>${runRevenue(r)}</td>
-            <td>${r.gasCostUsd ? fmtUsd(r.gasCostUsd) : "—"}</td>
             <td>${txLink}</td>
           </tr>`;
         })
