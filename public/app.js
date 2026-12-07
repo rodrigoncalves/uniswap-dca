@@ -79,7 +79,12 @@
     const FAILED_VISIBILITY_MS = 24 * 60 * 60 * 1000;
     let allRuns = [];
     let failureExpiryTimer;
+    let serverOffsetMs = 0; // server clock minus this browser's, so a skewed clock hides nothing
     showAllFailed.addEventListener("change", () => renderRows(allRuns));
+    // timers stall while the device sleeps: expire old failures again on wake
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && allRuns.length) renderRows(allRuns);
+    });
 
     // per-purchase revenue: BTC bought valued at the latest price (same one as the Revenue tile) minus what it cost
     let latestPrice = null;
@@ -95,23 +100,23 @@
     function renderRows(all) {
       allRuns = all;
       clearTimeout(failureExpiryTimer);
-      const now = Date.now();
+      const now = Date.now() + serverOffsetMs;
       let nextExpiry = Infinity;
       const runs = all.filter((run) => {
         if (showAllFailed.checked || run.status !== "FAILED") return true;
         // Older records only have the manual creation time or scheduled UTC date.
         const failedAt = Date.parse(run.failedAt ?? run.createdAt ?? run.date);
         const age = now - failedAt;
-        if (!(age >= 0 && age < FAILED_VISIBILITY_MS)) return false;
+        if (!(age < FAILED_VISIBILITY_MS)) return false;
         nextExpiry = Math.min(nextExpiry, failedAt + FAILED_VISIBILITY_MS);
         return true;
       });
       if (Number.isFinite(nextExpiry)) {
-        failureExpiryTimer = setTimeout(() => renderRows(allRuns), nextExpiry - now);
+        failureExpiryTimer = setTimeout(() => renderRows(allRuns), Math.min(nextExpiry - now, FAILED_VISIBILITY_MS));
       }
       const tbody = document.getElementById("rows");
       if (runs.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="7" class="empty">${allRuns.length ? "no records to show" : "no records yet"}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" class="empty">${allRuns.length ? "older failures are hidden — tick “Show all failures” to see them" : "no records yet"}</td></tr>`;
         return;
       }
       tbody.innerHTML = runs
@@ -306,6 +311,7 @@
       latestPrice = data.tiles.latestMarketPrice;
       renderBanner(data.control);
       renderTransfers(data.transfers);
+      serverOffsetMs = Date.parse(data.serverNow) - Date.now();
       renderRows(data.runs);
     }
 
