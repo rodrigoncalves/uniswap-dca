@@ -26,6 +26,7 @@ export interface Run {
   txHash: string | null;
   blockNumber: string | null;
   confirmedAt: string | null;
+  failedAt: string | null;
   amountIn: string | null;
   amountOut: string | null;
   recipient: string | null;
@@ -53,7 +54,7 @@ export interface Run {
   createdAt?: string;
 }
 
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 
 const COLUMNS: { camel: keyof Run; snake: string }[] = [
   { camel: "wallet", snake: "wallet" },
@@ -63,6 +64,7 @@ const COLUMNS: { camel: keyof Run; snake: string }[] = [
   { camel: "txHash", snake: "tx_hash" },
   { camel: "blockNumber", snake: "block_number" },
   { camel: "confirmedAt", snake: "confirmed_at" },
+  { camel: "failedAt", snake: "failed_at" },
   { camel: "amountIn", snake: "amount_in" },
   { camel: "amountOut", snake: "amount_out" },
   { camel: "recipient", snake: "recipient" },
@@ -238,6 +240,14 @@ function migrate(db: DatabaseSync): void {
       }
     }
   }
+  if (version < 14) {
+    for (const table of ["runs", "manual_runs"]) {
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+      if (!columns.some((column) => column.name === "failed_at")) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN failed_at TEXT`);
+      }
+    }
+  }
   db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   db.exec("COMMIT");
   } catch (err) {
@@ -346,11 +356,16 @@ function storedError(text: string | null | undefined): string | null | undefined
 
 function update(db: DatabaseSync, table: string, where: string, keys: (string | number)[], patch: RunPatch): void {
   if (patch.error !== undefined) patch = { ...patch, error: storedError(patch.error) };
+  if (patch.status === "FAILED") patch = { ...patch, failedAt: new Date().toISOString() };
   const entries = Object.entries(patch).filter(([, value]) => value !== undefined);
   if (entries.length === 0) return;
 
   const columnBySnake = new Map(COLUMNS.map((c) => [c.camel, c.snake]));
-  const setClause = entries.map(([camel]) => `${columnBySnake.get(camel as keyof Run)} = ?`).join(", ");
+  const setClause = entries.map(([camel]) => {
+    const column = columnBySnake.get(camel as keyof Run);
+    // Repeated failure writes must not restart the visibility window.
+    return camel === "failedAt" ? "failed_at = COALESCE(failed_at, ?)" : `${column} = ?`;
+  }).join(", ");
   const values = entries.map(([, value]) => value) as (string | number | null)[];
 
   db.prepare(`UPDATE ${table} SET ${setClause} WHERE ${where}`).run(...values, ...keys);

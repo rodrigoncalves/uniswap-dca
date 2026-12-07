@@ -7,6 +7,7 @@ function run(overrides: Partial<Run>): Run {
   return {
     wallet: "0x000000000000000000000000000000000000000A", date: "2026-09-24", status: "CONFIRMED", nonce: 1,
     txHash: "0x" + "ab".repeat(32), blockNumber: "1", confirmedAt: "2026-09-24T00:00:12.000Z",
+    failedAt: null,
     amountIn: "10000000", amountOut: "11838", recipient: null, effectivePrice: "84473.73", minimumAmount: "11779",
     priceImpactPct: "0.07", oracleBtcUsd: "84400", oracleUsdtUsd: "1", oraclePolUsd: "0.1", oracleDeviationPct: "0.450",
     oracleDeviationFormat: null,
