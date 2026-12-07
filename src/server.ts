@@ -392,6 +392,7 @@ function login(req: IncomingMessage, res: ServerResponse, body: Record<string, u
 function buildHistoryResponse(runs: Run[], control: ReturnType<typeof getControl>) {
   const wallet = walletAddress();
   return {
+    serverNow: new Date().toISOString(),
     transfers: wallet ? listTransfers(db, { wallet, unconfirmed: true }) : [],
     tiles: summarize(runs),
     control: control
